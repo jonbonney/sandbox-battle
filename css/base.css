@@ -1,0 +1,58 @@
+:root {
+  --ink: #3a2412;
+  --ink-soft: #6b4218;
+  --cream: #fff6e4;
+  --sand-highlight: #f6e2a8;
+  --sand: #e7c16a;
+  --sand-deep: #d2a44a;
+  --damp: #a56b2c;
+  --wood-light: #d39a58;
+  --wood: #b87438;
+  --wood-dark: #6d4120;
+  --wood-shadow: #3e2614;
+  --bucket: #e5483b;
+  --bucket-dark: #9f221c;
+  --shovel: #2f74c9;
+  --soldier: #2f9a45;
+  --sky: #7ec8ea;
+  --grass: #4d8c38;
+  --focus: #1d4e89;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+  color: var(--ink);
+  background: var(--grass);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}

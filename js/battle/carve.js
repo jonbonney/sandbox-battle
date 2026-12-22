@@ -1,0 +1,325 @@
+import * as THREE from "three";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=mp3";
+
+// Packed sand pieces become voxel grids the first time a blast reaches them.
+// Holes are subtracted from the grid and the mesh is rebuilt from it, so the
+// geometry, shadows, bullet hits and footing all follow the real shape.
+const VOXEL = 0.0035;
+const PAD = 3;
+const STEP_UP = 0.006;
+
+const FOOT_STEP = (Math.PI * 2) / P.footCount;
+const FOOT_LOW = P.towerHeight - 0.002;
+const FOOT_HIGH = FOOT_LOW + P.footHeight;
+const FOOT_IN = P.footOuter - P.footDepth;
+
+// A cone frustum standing on y = 0: distance from (radius r, height y).
+function frustum(r, y, bottom, top, height) {
+  const slope = (bottom - top) / height;
+  const side = (r - (bottom - slope * y)) / Math.sqrt(1 + slope * slope);
+  return Math.max(side, -y, y - height);
+}
+
+// Signed distance (negative inside) for each packed piece in its own frame,
+// matching the meshes the bucket stamps.
+const SHAPES = {
+  tower: {
+    halfX: P.towerRadius,
+    halfZ: P.towerRadius,
+    height: FOOT_HIGH,
+    distance: function (x, y, z) {
+      const r = Math.hypot(x, z);
+      const body = frustum(r, y, P.towerRadius, P.towerTop, P.towerHeight);
+      const angle = Math.atan2(-z, x);
+      const offset = angle - Math.round(angle / FOOT_STEP) * FOOT_STEP;
+      const foot = Math.max(FOOT_IN - r, r - P.footOuter, (Math.abs(offset) - P.footArc / 2) * r, FOOT_LOW - y, y - FOOT_HIGH);
+      return Math.min(body, foot);
+    }
+  },
+  wall: {
+    halfX: P.wallRadius,
+    halfZ: P.wallRadius,
+    height: P.wallHeight,
+    distance: function (x, y, z) {
+      return frustum(Math.hypot(x, z), y, P.wallRadius, P.wallTop, P.wallHeight);
+    }
+  },
+  ramp: {
+    halfX: P.rampWidth / 2,
+    halfZ: P.rampLength / 2,
+    height: P.wallHeight,
+    distance: function (x, y, z) {
+      const top = P.wallHeight * (z / P.rampLength + 0.5);
+      const slope = 1 / Math.hypot(1, P.wallHeight / P.rampLength);
+      return Math.max(Math.abs(x) - P.rampWidth / 2, Math.abs(z) - P.rampLength / 2, -y, (y - top) * slope);
+    }
+  }
+};
+
+export const CARVABLE = { tower: true, wall: true, ramp: true };
+
+function createGrid(shape) {
+  const nx = Math.ceil((shape.halfX * 2) / VOXEL) + PAD * 2 + 1;
+  const ny = Math.ceil(shape.height / VOXEL) + PAD * 2 + 1;
+  const nz = Math.ceil((shape.halfZ * 2) / VOXEL) + PAD * 2 + 1;
+  const grid = {
+    nx: nx, ny: ny, nz: nz,
+    x0: -shape.halfX - PAD * VOXEL,
+    y0: -PAD * VOXEL,
+    z0: -shape.halfZ - PAD * VOXEL,
+    data: new Float32Array(nx * ny * nz)
+  };
+  let n = 0;
+  for (let k = 0; k < nz; k++) {
+    const z = grid.z0 + k * VOXEL;
+    for (let j = 0; j < ny; j++) {
+      const y = grid.y0 + j * VOXEL;
+      for (let i = 0; i < nx; i++) {
+        grid.data[n++] = shape.distance(grid.x0 + i * VOXEL, y, z);
+      }
+    }
+  }
+  return grid;
+}
+
+// Subtracts a sphere (in the grid's frame). Returns whether it touched any sand.
+function carveGrid(grid, cx, cy, cz, radius) {
+  const reach = radius + VOXEL * 2;
+  const i0 = Math.max(0, Math.floor((cx - reach - grid.x0) / VOXEL));
+  const i1 = Math.min(grid.nx - 1, Math.ceil((cx + reach - grid.x0) / VOXEL));
+  const j0 = Math.max(0, Math.floor((cy - reach - grid.y0) / VOXEL));
+  const j1 = Math.min(grid.ny - 1, Math.ceil((cy + reach - grid.y0) / VOXEL));
+  const k0 = Math.max(0, Math.floor((cz - reach - grid.z0) / VOXEL));
+  const k1 = Math.min(grid.nz - 1, Math.ceil((cz + reach - grid.z0) / VOXEL));
+  let touched = false;
+  for (let k = k0; k <= k1; k++) {
+    const dz = grid.z0 + k * VOXEL - cz;
+    for (let j = j0; j <= j1; j++) {
+      const dy = grid.y0 + j * VOXEL - cy;
+      let n = i0 + grid.nx * (j + grid.ny * k);
+      for (let i = i0; i <= i1; i++, n++) {
+        const dx = grid.x0 + i * VOXEL - cx;
+        const hole = radius - Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (hole > grid.data[n]) {
+          if (grid.data[n] < 0) touched = true;
+          grid.data[n] = hole;
+        }
+      }
+    }
+  }
+  return touched;
+}
+
+function sampleGrid(grid, gx, gy, gz) {
+  const fx = Math.max(0, Math.min(grid.nx - 1.001, gx));
+  const fy = Math.max(0, Math.min(grid.ny - 1.001, gy));
+  const fz = Math.max(0, Math.min(grid.nz - 1.001, gz));
+  const i = Math.floor(fx);
+  const j = Math.floor(fy);
+  const k = Math.floor(fz);
+  const tx = fx - i;
+  const ty = fy - j;
+  const tz = fz - k;
+  const sx = 1;
+  const sy = grid.nx;
+  const sz = grid.nx * grid.ny;
+  const n = i + sy * j + sz * k;
+  const d = grid.data;
+  const c00 = d[n] + (d[n + sx] - d[n]) * tx;
+  const c10 = d[n + sy] + (d[n + sy + sx] - d[n + sy]) * tx;
+  const c01 = d[n + sz] + (d[n + sz + sx] - d[n + sz]) * tx;
+  const c11 = d[n + sz + sy] + (d[n + sz + sy + sx] - d[n + sz + sy]) * tx;
+  const c0 = c00 + (c10 - c00) * ty;
+  const c1 = c01 + (c11 - c01) * ty;
+  return c0 + (c1 - c0) * tz;
+}
+
+const CORNERS = [];
+for (let c = 0; c < 8; c++) CORNERS.push([c & 1, (c >> 1) & 1, (c >> 2) & 1]);
+const EDGES = [];
+for (let a = 0; a < 8; a++) {
+  for (let bit = 1; bit < 8; bit <<= 1) {
+    if (!(a & bit)) EDGES.push([a, a | bit]);
+  }
+}
+
+// Surface nets: one vertex per cell the surface passes through, placed at the
+// average of its edge crossings, joined into quads across every crossed edge.
+function meshGrid(grid) {
+  const nx = grid.nx;
+  const ny = grid.ny;
+  const nz = grid.nz;
+  const d = grid.data;
+  const strides = [1, nx, nx * ny];
+  const offsets = CORNERS.map(function (c) { return c[0] + nx * (c[1] + ny * c[2]); });
+  const cellVertex = new Int32Array(nx * ny * nz);
+  const positions = [];
+  const normals = [];
+  const indices = [];
+  const g = new Float32Array(8);
+  let count = 0;
+
+  for (let k = 0; k < nz - 1; k++) {
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const n = i + nx * (j + ny * k);
+        let mask = 0;
+        for (let c = 0; c < 8; c++) {
+          g[c] = d[n + offsets[c]];
+          if (g[c] < 0) mask |= 1 << c;
+        }
+        if (mask === 0 || mask === 255) continue;
+
+        let vx = 0;
+        let vy = 0;
+        let vz = 0;
+        let crossings = 0;
+        for (let e = 0; e < 12; e++) {
+          const a = EDGES[e][0];
+          const b = EDGES[e][1];
+          if (((mask >> a) & 1) === ((mask >> b) & 1)) continue;
+          const t = g[a] / (g[a] - g[b]);
+          const ca = CORNERS[a];
+          const cb = CORNERS[b];
+          vx += ca[0] + (cb[0] - ca[0]) * t;
+          vy += ca[1] + (cb[1] - ca[1]) * t;
+          vz += ca[2] + (cb[2] - ca[2]) * t;
+          crossings++;
+        }
+        const gx = i + vx / crossings;
+        const gy = j + vy / crossings;
+        const gz = k + vz / crossings;
+        positions.push(grid.x0 + gx * VOXEL, grid.y0 + gy * VOXEL, grid.z0 + gz * VOXEL);
+        const nxv = sampleGrid(grid, gx + 0.5, gy, gz) - sampleGrid(grid, gx - 0.5, gy, gz);
+        const nyv = sampleGrid(grid, gx, gy + 0.5, gz) - sampleGrid(grid, gx, gy - 0.5, gz);
+        const nzv = sampleGrid(grid, gx, gy, gz + 0.5) - sampleGrid(grid, gx, gy, gz - 0.5);
+        const len = Math.hypot(nxv, nyv, nzv) || 1;
+        normals.push(nxv / len, nyv / len, nzv / len);
+        cellVertex[n] = count++;
+
+        // Quads across the three edges leaving this cell's lowest corner.
+        const coords = [i, j, k];
+        for (let axis = 0; axis < 3; axis++) {
+          const inside = mask & 1;
+          if (inside === ((mask >> (1 << axis)) & 1)) continue;
+          const u = (axis + 1) % 3;
+          const v = (axis + 2) % 3;
+          if (coords[u] === 0 || coords[v] === 0) continue;
+          const du = strides[u];
+          const dv = strides[v];
+          const a = cellVertex[n];
+          const b = cellVertex[n - du];
+          const c = cellVertex[n - du - dv];
+          const e = cellVertex[n - dv];
+          if (inside) indices.push(a, b, c, a, c, e);
+          else indices.push(a, c, b, a, e, c);
+        }
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
+  return geometry;
+}
+
+// Ground under (lx, lz) in the grid's frame for something at height fromY:
+// if sand fills that height it is a wall, so report the top of it; otherwise
+// report the first floor below. -Infinity where there is no sand at all.
+function surfaceAt(grid, lx, lz, fromY) {
+  const gx = (lx - grid.x0) / VOXEL;
+  const gz = (lz - grid.z0) / VOXEL;
+  if (gx < 0 || gz < 0 || gx > grid.nx - 1 || gz > grid.nz - 1) return -Infinity;
+  const top = grid.ny - 1;
+  const start = Math.max(0, Math.min(top, (fromY + STEP_UP - grid.y0) / VOXEL));
+  const at = function (j) { return sampleGrid(grid, gx, j, gz); };
+  const cross = function (j0, j1) {
+    const a = at(j0);
+    const b = at(j1);
+    const t = a === b ? 0 : a / (a - b);
+    return grid.y0 + (j0 + (j1 - j0) * t) * VOXEL;
+  };
+  if (at(start) < 0) {
+    for (let j = Math.ceil(start); j <= top; j++) {
+      if (at(j) >= 0) return cross(j - 1, j);
+    }
+    return grid.y0 + top * VOXEL;
+  }
+  for (let j = Math.floor(start); j >= 0; j--) {
+    if (at(j) < 0) return cross(j, j + 1);
+  }
+  return -Infinity;
+}
+
+// Whether any sand fills the span between two heights at (lx, lz).
+function solidBetween(grid, lx, lz, y0, y1) {
+  const gx = (lx - grid.x0) / VOXEL;
+  const gz = (lz - grid.z0) / VOXEL;
+  if (gx < 0 || gz < 0 || gx > grid.nx - 1 || gz > grid.nz - 1) return false;
+  const j0 = Math.max(0, Math.floor((y0 - grid.y0) / VOXEL));
+  const j1 = Math.min(grid.ny - 1, Math.ceil((y1 - grid.y0) / VOXEL));
+  for (let j = j0; j <= j1; j++) {
+    if (sampleGrid(grid, gx, j, gz) < 0) return true;
+  }
+  return false;
+}
+
+export function createCarver(options) {
+  const group = options.group;
+  const terrain = options.terrain;
+  const local = new THREE.Vector3();
+  const states = new Map();
+
+  function convert(object) {
+    const record = object.userData.record;
+    const grid = createGrid(SHAPES[record.type]);
+    const material = object.children[0] && object.children[0].material;
+    // The originals share geometry with every other piece, so they are only removed.
+    object.children.slice().forEach(function (child) { object.remove(child); });
+    const mesh = new THREE.Mesh(meshGrid(grid), material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    object.add(mesh);
+    const state = { grid: grid, mesh: mesh };
+    states.set(object, state);
+    terrain.useGrid(record, {
+      baseY: object.position.y,
+      surface: function (lx, lz, fromY) { return surfaceAt(grid, lx, lz, fromY); },
+      solid: function (lx, lz, y0, y1) { return solidBetween(grid, lx, lz, y0, y1); }
+    });
+    return state;
+  }
+
+  // Blows a sphere out of every packed piece it reaches. Returns whether any sand was removed.
+  function carve(center, radius) {
+    let hit = false;
+    group.children.forEach(function (object) {
+      const record = object.userData.record;
+      if (!record || !CARVABLE[record.type]) return;
+      object.updateWorldMatrix(true, false);
+      object.worldToLocal(local.copy(center));
+      const shape = SHAPES[record.type];
+      const ox = Math.max(0, Math.abs(local.x) - shape.halfX);
+      const oz = Math.max(0, Math.abs(local.z) - shape.halfZ);
+      const oy = Math.max(0, -local.y, local.y - shape.height);
+      if (ox * ox + oy * oy + oz * oz > radius * radius) return;
+      const state = states.get(object) || convert(object);
+      if (!carveGrid(state.grid, local.x, local.y, local.z, radius)) return;
+      hit = true;
+      state.mesh.geometry.dispose();
+      state.mesh.geometry = meshGrid(state.grid);
+    });
+    return hit;
+  }
+
+  function dispose() {
+    states.forEach(function (state) { state.mesh.geometry.dispose(); });
+    states.clear();
+  }
+
+  return { carve: carve, dispose: dispose };
+}

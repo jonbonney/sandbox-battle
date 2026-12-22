@@ -1,0 +1,626 @@
+import * as THREE from "three";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp3";
+import { createSandTools } from "../build/bucket.js?v=mp3";
+import { createTerrain } from "./terrain.js?v=mp3";
+import { createPlayer } from "./player.js?v=mp3";
+import { createArsenal } from "./weapons.js?v=mp3";
+import { createSounds } from "./sounds.js?v=mp3";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp3";
+import { createWaves } from "./waves.js?v=mp3";
+import { createCarver } from "./carve.js?v=mp3";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp3";
+import { createRemotePlayers } from "./remote-players.js?v=mp3";
+
+const MAX_HEALTH = 100;
+const WAVE_HEAL = 35;
+const TRACK_LAST = 3;
+const CRATER_RADIUS = 0.06;
+const EDGE = 0.04;
+// How long the flag stays marked after a bite, and how often to shout about it.
+const FLAG_ALERT = 3;
+const FLAG_BANNER_GAP = 10;
+const POSE_RATE = 1 / 20;
+const SPAWN_SPACING = 0.04;
+
+function disposeObject(root) {
+  root.traverse(function (node) {
+    if (node.isInstancedMesh) node.dispose();
+    if (node.geometry) node.geometry.dispose();
+    if (node.material) {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach(function (material) {
+        if (material.map) material.map.dispose();
+        if (material.normalMap) material.normalMap.dispose();
+        if (material.roughnessMap) material.roughnessMap.dispose();
+        material.dispose();
+      });
+    }
+  });
+}
+
+// A keep with four corner towers, used until the player saves a castle.
+function defaultCastle() {
+  const pieces = [{ type: "tower", x: 0, z: -0.25 }];
+  const corners = [[-0.5, -0.55], [0.5, -0.55], [0.5, 0.05], [-0.5, 0.05]];
+  corners.forEach(function (corner) {
+    pieces.push({ type: "tower", x: corner[0], z: corner[1] });
+  });
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % 4];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const count = Math.floor(length / 0.055);
+    for (let j = 1; j < count; j++) {
+      const t = j / count;
+      if (i === 2 && Math.abs(t - 0.5) < 0.2) continue;
+      pieces.push({ type: "wall", x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t });
+    }
+  }
+  pieces.push({ type: "ramp", x: 0.3, z: -0.4, yaw: Math.PI });
+  return pieces;
+}
+
+// The chosen build, else the most recent one with pieces, else the default castle.
+export function loadCastle(buildId) {
+  const builds = window.Sandbox && window.Sandbox.listBuilds ? window.Sandbox.listBuilds() : [];
+  const usable = builds.filter(function (b) { return Array.isArray(b.pieces) && b.pieces.length; });
+  const chosen = usable.find(function (b) { return b.id === buildId; }) || usable[0];
+  if (chosen) return { id: chosen.id, name: chosen.name, pieces: chosen.pieces };
+  return { id: null, name: "Default castle", pieces: defaultCastle() };
+}
+
+// The open sand spot nearest the front of the box, facing the middle.
+function findSpawn(terrain) {
+  const sand = SANDBOX.sandY;
+  let best = null;
+  for (let x = -1.0; x <= 1.0; x += 0.05) {
+    for (let z = -0.75; z <= 0.75; z += 0.05) {
+      let open = true;
+      for (let i = 0; i < 8 && open; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        if (terrain.heightAt(x + Math.cos(a) * 0.05, z + Math.sin(a) * 0.05) > sand + 0.01) open = false;
+      }
+      if (!open) continue;
+      const score = Math.abs(x) + Math.abs(z - 0.55);
+      if (!best || score < best.score) best = { x: x, z: z, score: score };
+    }
+  }
+  if (!best) best = { x: 0, z: 0.7 };
+  return { x: best.x, z: best.z, yaw: Math.atan2(best.x, best.z) };
+}
+
+export function startBattle(root, hud, options) {
+  const canvas = root.querySelector("canvas");
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  renderer.autoClear = false;
+
+  const world = createSandboxWorld(renderer);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.003, 30);
+  // Co-op: the session, and the host's castle that everyone plays on.
+  const net = (options && options.net) || null;
+  const castle = (options && options.castle) || loadCastle(options && options.buildId);
+  const pieces = createSandTools({
+    readOnly: true,
+    canvas: canvas,
+    camera: camera,
+    sand: world.sand,
+    sandMaterial: world.pieceMaterial,
+    previewMaterial: world.previewMaterial,
+    hillMaterial: world.hillMaterial,
+    hillPreviewMaterial: world.hillPreviewMaterial,
+    refreshSandContact: world.refreshSandContact
+  });
+  pieces.importPieces(castle.pieces);
+  if (hud.setCastle) hud.setCastle(castle.name, castle.id);
+
+  const terrain = createTerrain(castle.pieces);
+  const carver = createCarver({ group: pieces.group, terrain: terrain });
+  const spawn = findSpawn(terrain);
+  if (net) {
+    // Teammates stand side by side instead of inside each other.
+    const me = net.players().find(function (p) { return p.id === net.selfId; });
+    spawn.x += (me ? me.slot : 0) * SPAWN_SPACING;
+  }
+  const player = createPlayer(camera, terrain, spawn);
+  const targets = world.scene.children.slice();
+  const sounds = createSounds();
+  const flag = createFlag({ scene: world.scene, terrain: terrain, camera: camera, targets: targets });
+  // Solo, or the co-op host: runs the bugs and waves. Co-op guests mirror them.
+  const sim = !net || net.isHost;
+  const selfId = net ? net.selfId : "me";
+  let health = MAX_HEALTH;
+  let kills = 0;
+  let over = false;
+  // Knocked out in co-op: watching until the wave is cleared.
+  let down = false;
+  // Guests wait for the host to plant the flag instead.
+  let placing = sim;
+  let flagAlert = 0;
+  let flagBanner = 0;
+  let waveInfo = null;
+  // Co-op guests: the host's first bug of the wave, and whether the wave is all out.
+  let hostFirst = 0;
+  let hostAllOut = false;
+  const teammates = net ? createRemotePlayers({ scene: world.scene }) : null;
+  const toVec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  const round = (v) => Math.round(v * 10000) / 10000;
+  const fromVec = (v) => [round(v.x), round(v.y), round(v.z)];
+
+  function send(kind, data, target) {
+    if (net) net.send(kind, data, target);
+  }
+
+  function flagUnderAttack(left) {
+    hud.setFlag(left, FLAG_HEALTH);
+    flagAlert = FLAG_ALERT;
+    if (flagBanner <= 0 && left > 0) {
+      flagBanner = FLAG_BANNER_GAP;
+      hud.banner("Your flag is under attack!", "Get back and defend it");
+    }
+  }
+
+  function biteFlag(amount) {
+    const left = flag.damage(amount);
+    flagUnderAttack(left);
+    send("flagHit", left);
+    if (left <= 0) lose("flag");
+  }
+
+  function hurt(amount, charge) {
+    if (over || down) return;
+    health = Math.max(0, health - amount);
+    sounds.hurt();
+    if (charge) player.kick(0.03, (Math.random() - 0.5) * 0.05);
+    else player.kick(0.012, (Math.random() - 0.5) * 0.02);
+    hud.setHealth(health, MAX_HEALTH);
+    hud.hurt();
+    if (health > 0) return;
+    if (net) knockOut();
+    else lose("player");
+  }
+
+  function knockOut() {
+    down = true;
+    player.setDown(true);
+    gun.setEnabled(false);
+    hud.banner("You're down!", "Your squad has to clear the wave to bring you back");
+    if (hud.setDown) hud.setDown(true);
+  }
+
+  function getUp() {
+    down = false;
+    player.setDown(false);
+    player.teleport(spawn);
+    gun.setEnabled(active && !placing);
+    if (hud.setDown) hud.setDown(false);
+  }
+
+  // Everyone the bugs can go for: us unless we're down, and teammates who are up.
+  function soldiers() {
+    const list = [];
+    if (!down) list.push({ id: selfId, x: player.position.x, y: player.position.y, z: player.position.z });
+    return teammates ? list.concat(teammates.positions()) : list;
+  }
+
+  const insects = createInsects({
+    scene: world.scene,
+    terrain: terrain,
+    sounds: sounds,
+    flag: flag.state,
+    targets: soldiers,
+    listener: player.position,
+    puppet: !sim,
+    onHit: function (id, amount, dir, point, pierce) {
+      send("hit", { i: id, a: amount, d: dir ? fromVec(dir) : null, p: point ? fromVec(point) : null, x: pierce ? 1 : 0 });
+    },
+    onBlast: function (point, radius, amount) {
+      send("bdmg", { p: fromVec(point), r: radius, a: amount });
+    },
+    onBite: function (amount, insect, who, targetId, charge) {
+      if (over) return;
+      if (who === "flag") biteFlag(amount);
+      else if (targetId === selfId) hurt(amount, charge);
+      else if (targetId) send("bite", { a: amount, c: charge ? 1 : 0 }, targetId);
+    },
+    onKill: function () {
+      kills += 1;
+      hud.setKills(kills);
+      send("kills", kills);
+    }
+  });
+
+  // Every crater so far, so a teammate who joins late digs the same holes.
+  const blasts = [];
+
+  const gun = createArsenal({
+    camera: camera,
+    scene: world.scene,
+    targets: targets,
+    player: player,
+    sounds: sounds,
+    enemies: insects,
+    carve: function (point) {
+      const at = fromVec(point);
+      if (sim) {
+        blasts.push(at);
+        send("blast", { p: at, from: selfId });
+      } else {
+        send("blast", { p: at });
+      }
+      return carver.carve(point, CRATER_RADIUS);
+    },
+    craterRadius: CRATER_RADIUS,
+    onAmmo: hud.setAmmo,
+    onSelect: hud.setWeapon
+  });
+
+  function waveCleared(wave) {
+    sounds.waveClear();
+    if (down) {
+      getUp();
+      health = MAX_HEALTH;
+    } else {
+      health = Math.min(MAX_HEALTH, health + WAVE_HEAL);
+    }
+    hud.setHealth(health, MAX_HEALTH);
+    gun.refill();
+    hud.banner("Wave " + wave + " cleared!", "Ammo refilled · +" + WAVE_HEAL + " health");
+  }
+
+  function waveBanner(wave, text) {
+    sounds.waveStart();
+    hud.banner("Wave " + wave, text);
+  }
+
+  const waves = createWaves({
+    insects: insects,
+    onWave: function (wave, spawns) {
+      const kinds = [];
+      spawns.forEach(function (id) {
+        if (kinds.indexOf(id) < 0) kinds.push(id);
+      });
+      const fresh = kinds.filter(function (id) { return id !== "ant"; }).map(function (id) { return INSECTS[id].plural || INSECTS[id].name + "s"; });
+      const text = fresh.length ? fresh.join(" and ") + " incoming!" : "Ants are coming!";
+      waveBanner(wave, text);
+      send("wave", { n: wave, t: text });
+    },
+    onCleared: function (wave) {
+      waveCleared(wave);
+      send("cleared", wave);
+    },
+    onChange: function (info) {
+      waveInfo = info;
+      hud.setWave(info);
+      send("waveInfo", info);
+    }
+  });
+  hud.setHealth(health, MAX_HEALTH);
+  hud.setFlag(FLAG_HEALTH, FLAG_HEALTH);
+  hud.setKills(0);
+  hud.setPlacing(placing, false);
+
+  const netOff = [];
+  let poseTimer = 0;
+  let bugTimer = 0;
+
+  function on(kind, fn) {
+    netOff.push(net.onMessage(kind, fn));
+  }
+
+  // A crater someone else dug: same hole, same boom, no damage (the host already did that).
+  function remoteBlast(at) {
+    const point = toVec(at);
+    gun.blastEffects(point, null, carver.carve(point, CRATER_RADIUS));
+  }
+
+  function standFlag(f) {
+    flag.placeAt(f[0], f[1], f[2], f[3], f[4]);
+    hud.setFlag(f[4], FLAG_HEALTH);
+  }
+
+  if (net) {
+    teammates.setRoster(net.players(), net.selfId);
+    netOff.push(net.on("players", function (list) { teammates.setRoster(list, net.selfId); }));
+    netOff.push(net.on("pose", teammates.setPose));
+    if (sim) {
+      if (hud.setStatus) hud.setStatus("Co-op · plant the flag to start");
+      on("join", function (data, peerId) {
+        const p = flag.state.position;
+        send("sync", {
+          blasts: blasts,
+          flag: placing ? null : [round(p.x), round(p.y), round(p.z), flag.yaw(), flag.state.health],
+          kills: kills,
+          wave: waveInfo,
+          over: over
+        }, peerId);
+      });
+      on("hit", function (d) {
+        if (over || !d) return;
+        insects.hitById(d.i, d.a, d.d ? toVec(d.d) : null, d.p ? toVec(d.p) : null, !!d.x);
+      });
+      on("bdmg", function (d) {
+        if (over || !d) return;
+        insects.blast(toVec(d.p), d.r, d.a);
+      });
+      on("blast", function (d, peerId) {
+        if (!d) return;
+        blasts.push(d.p);
+        remoteBlast(d.p);
+        send("blast", { p: d.p, from: peerId });
+      });
+    } else {
+      if (hud.setStatus) hud.setStatus("Host is planting the flag…");
+      on("sync", function (d) {
+        d.blasts.forEach(function (at) { carver.carve(toVec(at), CRATER_RADIUS); });
+        if (d.flag) standFlag(d.flag);
+        kills = d.kills;
+        hud.setKills(kills);
+        if (d.wave) hud.setWave(d.wave);
+      });
+      on("flag", function (f) {
+        standFlag(f);
+        sounds.thunk();
+        hud.banner("Flag planted!", "Defend it from the bugs");
+      });
+      on("flagHit", function (left) {
+        const lost = flag.state.health - left;
+        if (lost > 0) flag.damage(lost);
+        flagUnderAttack(left);
+      });
+      on("bugs", function (d) {
+        insects.applySnapshot(d.r);
+        hostFirst = d.f;
+        hostAllOut = !!d.a;
+      });
+      on("bite", function (d) {
+        sounds.bite();
+        hurt(d.a, !!d.c);
+      });
+      on("kills", function (k) {
+        kills = k;
+        hud.setKills(kills);
+      });
+      on("wave", function (d) { waveBanner(d.n, d.t); });
+      on("waveInfo", function (info) {
+        waveInfo = info;
+        hud.setWave(info);
+      });
+      on("cleared", waveCleared);
+      on("over", function (d) {
+        if (!over) lose(d.reason, d);
+      });
+      on("blast", function (d) {
+        if (d && d.from !== selfId) remoteBlast(d.p);
+      });
+      send("join", 1);
+    }
+  }
+
+  function sendPose(dt) {
+    poseTimer -= dt;
+    if (poseTimer > 0) return;
+    poseTimer = POSE_RATE;
+    const p = player.position;
+    net.sendPose([round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x), player.state().crouching ? 1 : 0, down ? 1 : 0]);
+  }
+
+  function sendBugs(dt) {
+    bugTimer -= dt;
+    if (bugTimer > 0) return;
+    bugTimer = SNAPSHOT_RATE;
+    const first = waves.firstBug();
+    send("bugs", { r: insects.snapshot(), f: first ? first.id : 0, a: waves.allSpawned() ? 1 : 0 });
+  }
+
+  // The host ends the match when nobody on the team is left standing.
+  function checkWipe() {
+    if (down && teammates.positions().length === 0) lose("players");
+  }
+  const viewPoint = new THREE.Vector3();
+  const screenPoint = new THREE.Vector3();
+  const flagPoint = new THREE.Vector3();
+
+  // The bugs worth pointing at: the first of each wave until it dies, then the
+  // last few once the wave has finished spawning.
+  function trackedBugs() {
+    if (over) return [];
+    if (sim ? waves.allSpawned() : hostAllOut) {
+      const bugs = insects.living();
+      if (bugs.length && bugs.length <= TRACK_LAST) return bugs;
+    }
+    const first = insects.centerOf(sim ? waves.firstBug() : hostFirst ? insects.find(hostFirst) : null);
+    return first ? [first] : [];
+  }
+
+  // Where on screen to point at a world spot: a marker over it when it's in
+  // view, otherwise an arrow on the screen edge.
+  function screenSpot(point) {
+    viewPoint.copy(point).applyMatrix4(camera.matrixWorldInverse);
+    screenPoint.copy(point).project(camera);
+    const ahead = viewPoint.z < 0;
+    if (ahead && Math.abs(screenPoint.x) < 1 - EDGE * 2 && Math.abs(screenPoint.y) < 1 - EDGE * 2) {
+      return { x: (screenPoint.x + 1) / 2, y: (1 - screenPoint.y) / 2, onScreen: true };
+    }
+    let dx = viewPoint.x;
+    let dy = viewPoint.y;
+    if (Math.hypot(dx, dy) < 1e-6) dy = -1;
+    return { angle: Math.atan2(dy, dx), onScreen: false };
+  }
+
+  function trackers() {
+    return trackedBugs().map(screenSpot);
+  }
+
+  // Points at the flag while bugs are chewing on it.
+  function flagMarker() {
+    if (over || flagAlert <= 0 || !flag.state.standing) return null;
+    return screenSpot(flag.topPoint(flagPoint));
+  }
+
+  const clock = new THREE.Clock();
+  let frame = 0;
+  let running = true;
+  let active = false;
+
+  function setActive(next) {
+    active = next && !over;
+    player.setEnabled(active);
+    gun.setEnabled(active && !placing && !down);
+    if (over) return;
+    if (hud.setPlaying) hud.setPlaying(active);
+  }
+
+  // `result` carries the host's wave and kill count to co-op guests.
+  function lose(reason, result) {
+    over = true;
+    sounds.lose();
+    setActive(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    const info = result || { wave: waves.wave(), kills: kills, reason: reason };
+    if (sim) send("over", info);
+    hud.gameOver({ wave: info.wave, kills: info.kills, reason: reason, coop: !!net, host: sim });
+  }
+
+  // While placing, a click plants the flag under the crosshair and starts the waves.
+  function onPlantClick(event) {
+    if (!active || !placing || event.button !== 0) return;
+    if (!flag.plant()) return;
+    placing = false;
+    sounds.thunk();
+    hud.setPlacing(false);
+    hud.banner("Flag planted!", "Defend it from the bugs");
+    gun.setEnabled(active && !down);
+    const p = flag.state.position;
+    send("flag", [round(p.x), round(p.y), round(p.z), flag.yaw(), flag.state.health]);
+  }
+
+  function onLockChange() {
+    setActive(document.pointerLockElement === canvas);
+  }
+
+  function onLockError() {
+    if (hud.setPlaying) hud.setPlaying(false, "Click Play again to grab the mouse.");
+  }
+
+  function onMouseMove(event) {
+    if (active) player.look(event.movementX, event.movementY);
+  }
+
+  function requestPlay() {
+    if (over || document.pointerLockElement === canvas) return;
+    try {
+      const request = canvas.requestPointerLock();
+      if (request && request.catch) request.catch(onLockError);
+    } catch (err) {
+      onLockError();
+    }
+  }
+
+  function onCanvasDown() {
+    if (!active) requestPlay();
+  }
+
+  function onContextMenu(event) {
+    event.preventDefault();
+  }
+
+  document.addEventListener("pointerlockchange", onLockChange);
+  document.addEventListener("pointerlockerror", onLockError);
+  window.addEventListener("mousemove", onMouseMove);
+  window.addEventListener("mousedown", onPlantClick);
+  canvas.addEventListener("mousedown", onCanvasDown);
+  canvas.addEventListener("contextmenu", onContextMenu);
+
+  function resize() {
+    const width = Math.max(1, root.clientWidth);
+    const height = Math.max(1, root.clientHeight);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height, false);
+  }
+
+  const observer = new ResizeObserver(resize);
+  observer.observe(root);
+  resize();
+
+  function tick() {
+    if (!running) return;
+    frame = requestAnimationFrame(tick);
+    try {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      world.update(clock.elapsedTime);
+      player.update(dt);
+      if (placing && !over) {
+        if (active) hud.setPlacing(true, flag.preview());
+        else flag.hideGhost();
+      } else if (!over && (net ? true : active)) {
+        // Co-op keeps going while a tab is in the background; solo pauses.
+        if (sim) {
+          waves.update(dt);
+          insects.update(dt);
+          if (net) {
+            sendBugs(dt);
+            checkWipe();
+          }
+        } else {
+          insects.update(dt);
+        }
+        flagAlert = Math.max(0, flagAlert - dt);
+        flagBanner = Math.max(0, flagBanner - dt);
+      }
+      if (net) {
+        sendPose(dt);
+        teammates.update(dt);
+      }
+      flag.update(dt);
+      gun.update(dt);
+      renderer.clear();
+      renderer.render(world.scene, camera);
+      if (!placing) gun.render(renderer);
+      if (hud.setTrackers) hud.setTrackers(trackers());
+      hud.setFlagMarker(flagMarker());
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  tick();
+
+  return {
+    play: requestPlay,
+    isOver: function () { return over; },
+    stop: function () {
+      running = false;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.removeEventListener("pointerlockchange", onLockChange);
+      document.removeEventListener("pointerlockerror", onLockError);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mousedown", onPlantClick);
+      canvas.removeEventListener("mousedown", onCanvasDown);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      netOff.forEach(function (off) { off(); });
+      if (teammates) teammates.dispose();
+      player.dispose();
+      gun.dispose();
+      insects.dispose();
+      flag.dispose();
+      carver.dispose();
+      sounds.dispose();
+      pieces.dispose();
+      disposeObject(world.scene);
+      if (world.scene.background && world.scene.background.dispose) world.scene.background.dispose();
+      if (world.scene.environment && world.scene.environment.dispose) world.scene.environment.dispose();
+      if (world.dispose) world.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+  };
+}

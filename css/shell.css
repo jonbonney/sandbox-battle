@@ -1,0 +1,400 @@
+.yard {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  padding: 28px 16px 40px;
+}
+
+.horizon {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 8px 18px at 8% 78%, rgba(40, 90, 28, 0.45) 40%, transparent 42%),
+    radial-gradient(ellipse 8px 16px at 18% 86%, rgba(40, 90, 28, 0.4) 40%, transparent 42%),
+    radial-gradient(ellipse 7px 15px at 31% 80%, rgba(36, 82, 24, 0.45) 40%, transparent 42%),
+    radial-gradient(ellipse 9px 18px at 47% 90%, rgba(40, 90, 28, 0.4) 40%, transparent 42%),
+    radial-gradient(ellipse 8px 16px at 63% 82%, rgba(36, 82, 24, 0.45) 40%, transparent 42%),
+    radial-gradient(ellipse 7px 17px at 76% 88%, rgba(40, 90, 28, 0.4) 40%, transparent 42%),
+    radial-gradient(ellipse 8px 15px at 90% 79%, rgba(36, 82, 24, 0.45) 40%, transparent 42%),
+    linear-gradient(#6ebde0 0%, #c9eef8 38%, #e7f6cf 48%, #5ea043 48.4%, #3f7c2e 100%);
+}
+
+.sun {
+  position: absolute;
+  top: 9%;
+  right: 11%;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: #ffe56a;
+  box-shadow:
+    0 0 0 14px rgba(255, 226, 106, 0.28),
+    0 0 36px 12px rgba(255, 200, 70, 0.35);
+}
+
+.cloud {
+  position: absolute;
+  height: 22px;
+  background: #fff;
+  border-radius: 20px;
+  opacity: 0.95;
+}
+
+.cloud::before,
+.cloud::after {
+  content: "";
+  position: absolute;
+  background: #fff;
+  border-radius: 50%;
+}
+
+.cloud-a {
+  width: 92px;
+  top: 14%;
+  left: 7%;
+  animation: drift 52s linear infinite;
+}
+
+.cloud-a::before {
+  width: 36px;
+  height: 36px;
+  top: -20px;
+  left: 16px;
+}
+
+.cloud-a::after {
+  width: 48px;
+  height: 32px;
+  top: -14px;
+  left: 40px;
+}
+
+.cloud-b {
+  width: 70px;
+  top: 22%;
+  left: 34%;
+  animation: drift 68s linear infinite reverse;
+}
+
+.cloud-b::before {
+  width: 28px;
+  height: 28px;
+  top: -14px;
+  left: 12px;
+}
+
+.cloud-b::after {
+  width: 36px;
+  height: 24px;
+  top: -10px;
+  left: 30px;
+}
+
+.cloud-c {
+  width: 54px;
+  top: 11%;
+  left: 58%;
+  animation: drift 74s linear infinite;
+}
+
+.cloud-c::before {
+  width: 22px;
+  height: 22px;
+  top: -12px;
+  left: 10px;
+}
+
+.cloud-c::after {
+  width: 28px;
+  height: 18px;
+  top: -8px;
+  left: 24px;
+}
+
+@keyframes drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(18vw); }
+}
+
+.crate {
+  position: relative;
+  z-index: 1;
+  width: min(880px, calc(100vw - 36px));
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 34px;
+  grid-template-rows: 26px auto 44px;
+  filter: drop-shadow(0 22px 14px rgba(40, 24, 8, 0.35));
+}
+
+.plank {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 232, 196, 0.16) 0 2px,
+      transparent 2px 9px
+    ),
+    linear-gradient(#c98444, #8d5426);
+  box-shadow: inset 0 0 0 2px rgba(62, 38, 16, 0.35);
+}
+
+.plank.back {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  border-radius: 5px 5px 0 0;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 232, 196, 0.14) 0 2px, transparent 2px 8px),
+    linear-gradient(#d39a58, #a86b34);
+  z-index: 2;
+}
+
+.plank.left,
+.plank.right {
+  grid-row: 2;
+  z-index: 2;
+}
+
+.plank.left { grid-column: 1; }
+.plank.right { grid-column: 3; }
+
+.plank.front {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  z-index: 2;
+  border-radius: 0 0 6px 6px;
+  background:
+    radial-gradient(circle at 22px 50%, #3e2614 3px, #6b4a28 3.6px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 22px) 50%, #3e2614 3px, #6b4a28 3.6px, transparent 4.5px),
+    repeating-linear-gradient(90deg, rgba(255, 220, 170, 0.14) 0 2px, transparent 2px 10px),
+    linear-gradient(#a86a34, #6a3f1e);
+}
+
+.sand {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  z-index: 1;
+  margin: -8px -7px -10px;
+  padding: 28px 36px 36px;
+  border-radius: 3px;
+  background:
+    radial-gradient(ellipse at 68% 34%, transparent 28%, rgba(168, 112, 40, 0.2) 29%, transparent 38%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cg fill='%23fff6d8' fill-opacity='.45'%3E%3Ccircle cx='8' cy='14' r='.7'/%3E%3Ccircle cx='27' cy='41' r='.5'/%3E%3Ccircle cx='46' cy='9' r='.6'/%3E%3Ccircle cx='63' cy='52' r='.7'/%3E%3Ccircle cx='88' cy='22' r='.5'/%3E%3Ccircle cx='112' cy='37' r='.8'/%3E%3Ccircle cx='19' cy='88' r='.6'/%3E%3Ccircle cx='54' cy='101' r='.5'/%3E%3Ccircle cx='97' cy='84' r='.7'/%3E%3Ccircle cx='126' cy='96' r='.5'/%3E%3Ccircle cx='74' cy='126' r='.6'/%3E%3C/g%3E%3Cg fill='%23885a22' fill-opacity='.28'%3E%3Ccircle cx='16' cy='33' r='.6'/%3E%3Ccircle cx='39' cy='18' r='.8'/%3E%3Ccircle cx='71' cy='28' r='.5'/%3E%3Ccircle cx='104' cy='14' r='.6'/%3E%3Ccircle cx='33' cy='67' r='.7'/%3E%3Ccircle cx='82' cy='61' r='.6'/%3E%3Ccircle cx='121' cy='58' r='.5'/%3E%3Ccircle cx='12' cy='112' r='.7'/%3E%3Ccircle cx='48' cy='122' r='.5'/%3E%3Ccircle cx='109' cy='118' r='.8'/%3E%3Ccircle cx='132' cy='78' r='.5'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(#f6dc96 0%, #e6bc64 68%, #d9aa50 100%);
+  box-shadow:
+    inset 0 26px 30px rgba(120, 72, 18, 0.26),
+    inset 0 -12px 18px rgba(255, 236, 190, 0.3);
+}
+
+.soldier {
+  position: absolute;
+  z-index: 4;
+  top: -34px;
+  left: 13%;
+  width: 40px;
+  height: 52px;
+  pointer-events: none;
+}
+
+.soldier .head {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  width: 14px;
+  height: 12px;
+  border-radius: 5px 5px 3px 3px;
+  background: #248a3a;
+  box-shadow: inset 0 -3px 0 #1c6c2e;
+}
+
+.soldier .torso {
+  position: absolute;
+  top: 12px;
+  left: 10px;
+  width: 16px;
+  height: 16px;
+  background: #2f9a45;
+  border-radius: 2px;
+}
+
+.soldier .arm {
+  position: absolute;
+  top: 14px;
+  left: 24px;
+  width: 12px;
+  height: 5px;
+  background: #248a3a;
+  border-radius: 2px;
+  transform: rotate(18deg);
+}
+
+.soldier .leg {
+  position: absolute;
+  top: 28px;
+  width: 5px;
+  height: 12px;
+  background: #1f7a34;
+  border-radius: 0 0 2px 2px;
+}
+
+.soldier .leg.left { left: 12px; }
+.soldier .leg.right { left: 19px; }
+
+.soldier .rifle {
+  position: absolute;
+  top: 16px;
+  left: 22px;
+  width: 20px;
+  height: 3px;
+  background: #2a241c;
+  transform: rotate(16deg);
+}
+
+.soldier .rifle::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -2px;
+  width: 3px;
+  height: 7px;
+  background: #2a241c;
+}
+
+.bucket {
+  position: absolute;
+  z-index: 4;
+  left: -8px;
+  bottom: 8px;
+  width: 84px;
+  height: 92px;
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
+
+.bucket .handle {
+  position: absolute;
+  top: 6px;
+  left: 22px;
+  width: 36px;
+  height: 26px;
+  border: 6px solid #c42c22;
+  border-bottom: none;
+  border-radius: 18px 18px 0 0;
+}
+
+.bucket .body {
+  position: absolute;
+  left: 12px;
+  bottom: 14px;
+  width: 58px;
+  height: 46px;
+  background: linear-gradient(#ff6d5e, #dc3a2e 58%, #b4251c);
+  clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%);
+}
+
+.bucket .body::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 0;
+  height: 7px;
+  background: #ff8a78;
+}
+
+.bucket .body::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 12px;
+  width: 8px;
+  height: 22px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.bucket .spill {
+  position: absolute;
+  left: 2px;
+  bottom: 4px;
+  width: 34px;
+  height: 12px;
+  background: #efd090;
+  border-radius: 50%;
+  box-shadow: 8px 2px 0 #e4c06a;
+}
+
+.shovel {
+  position: absolute;
+  z-index: 5;
+  right: -18px;
+  top: 86px;
+  width: 40px;
+  height: 154px;
+  transform: rotate(14deg);
+  transform-origin: 40% 80%;
+  pointer-events: none;
+}
+
+.shovel .grip {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  width: 22px;
+  height: 8px;
+  border-radius: 4px;
+  background: #d64532;
+}
+
+.shovel .handle {
+  position: absolute;
+  top: 6px;
+  left: 11px;
+  width: 8px;
+  height: 112px;
+  border-radius: 4px;
+  background: linear-gradient(#f0c27a, #c4843c);
+}
+
+.shovel .blade {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 36px;
+  height: 42px;
+  background: linear-gradient(#9cccfa, #2a6bc0 72%);
+  clip-path: polygon(16% 0, 84% 0, 100% 78%, 78% 100%, 22% 100%, 0 78%);
+}
+
+@media (max-width: 680px) {
+  .bucket,
+  .shovel {
+    display: none;
+  }
+
+  .soldier {
+    left: 8px;
+    transform: scale(0.85);
+    transform-origin: top left;
+  }
+
+  .sand {
+    padding: 20px 16px 24px;
+  }
+
+  .sun {
+    width: 52px;
+    height: 52px;
+    right: 6%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cloud-a,
+  .cloud-b,
+  .cloud-c {
+    animation: none;
+  }
+}

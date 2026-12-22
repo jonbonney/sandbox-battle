@@ -1,0 +1,168 @@
+import * as THREE from "three";
+import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp3";
+
+// A footbridge spanning local z from -length/2 to +length/2. `y0` and `y1` are
+// the deck top above the sand at each end, so one bridge can link a hill to a
+// tower; the deck bows up gently in between. Long spans stand on pillar pairs
+// that reach down into the sand.
+export const BRIDGE = {
+  width: 0.05,
+  rise: 0.012,
+  rail: 0.024,
+  thickness: STICK_THICKNESS,
+  minLength: 0.06,
+  maxLength: 1.4,
+  // Steepest climb (rise over run) a deck may take.
+  maxSlope: 1,
+  // Longest stretch between supports.
+  span: 0.22,
+  // Decks lower than this sit on the sand without pillars.
+  pillarClearance: 0.03,
+  // Old fixed bridges, for saves made before spans.
+  legacyLength: 0.26
+};
+
+const BASE_LENGTH = 0.06;
+const TINTS = ["#f4bd7d", "#ebb074", "#ffd096", "#f6c182"];
+const DARK = "#ca854b";
+const PILLAR = "#b9773f";
+
+// Reads a span from a saved piece, upgrading the old single-height bridges.
+export function bridgeSpan(piece) {
+  const p = piece || {};
+  if (Number.isFinite(p.length) && Number.isFinite(p.y0) && Number.isFinite(p.y1)) {
+    return {
+      length: Math.max(BRIDGE.minLength, Math.min(BRIDGE.maxLength, p.length)),
+      y0: Math.max(0, p.y0),
+      y1: Math.max(0, p.y1)
+    };
+  }
+  const top = (Number.isFinite(p.height) ? p.height : 0.088) + BRIDGE.thickness;
+  return { length: BRIDGE.legacyLength, y0: top, y1: top };
+}
+
+function bridgeRise(length) {
+  return Math.min(BRIDGE.rise, length * 0.04);
+}
+
+// Deck top above the sand at local z.
+export function bridgeDeck(span, z) {
+  const t = z / span.length + 0.5;
+  return span.y0 + (span.y1 - span.y0) * t + bridgeRise(span.length) * Math.cos(Math.PI * z / span.length);
+}
+
+// Local z of each pillar pair.
+export function bridgeSupports(span) {
+  const count = Math.ceil(span.length / BRIDGE.span);
+  const list = [];
+  for (let i = 1; i < count; i++) {
+    const z = (i / count - 0.5) * span.length;
+    if (bridgeDeck(span, z) > BRIDGE.pillarClearance) list.push(z);
+  }
+  return list;
+}
+
+export function createBridgeModel(inset) {
+  const geometry = stickGeometry(BASE_LENGTH);
+  const material = new THREE.MeshStandardMaterial({ map: woodGrain(), roughness: 0.86 });
+  const previewMaterial = material.clone();
+  previewMaterial.setValues({ transparent: true, opacity: 0.55, depthWrite: false });
+  const blockedMaterial = previewMaterial.clone();
+  blockedMaterial.color.set("#ff7a66");
+
+  const xAxis = new THREE.Vector3();
+  const yAxis = new THREE.Vector3();
+  const zAxis = new THREE.Vector3();
+  const across = new THREE.Vector3(1, 0, 0);
+  const along = new THREE.Vector3(0, 0, 1);
+  const up = new THREE.Vector3(0, 1, 0);
+  const t = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  function build(span, wood) {
+    const sticks = [];
+    const length = span.length;
+    const half = length / 2;
+    const deck = (z) => inset + bridgeDeck(span, z);
+    const slope = (z) => (bridgeDeck(span, z + 0.0005) - bridgeDeck(span, z - 0.0005)) / 0.001;
+
+    // One stick: long side along `long`, flat face toward `face`.
+    function addStick(x, y, z, long, face, size, widthScale, color) {
+      yAxis.copy(long).normalize();
+      zAxis.copy(face).normalize();
+      xAxis.crossVectors(yAxis, zAxis);
+      const m = new THREE.Matrix4().makeBasis(xAxis.multiplyScalar(widthScale), yAxis.multiplyScalar(size / BASE_LENGTH), zAxis);
+      m.setPosition(x, y, z);
+      sticks.push({ matrix: m, color: new THREE.Color(color) });
+    }
+
+    // Deck planks laid across, spaced evenly along the run.
+    const count = Math.max(2, Math.round(length / (STICK_WIDTH * 1.04)));
+    for (let i = 0; i < count; i++) {
+      const z = ((i + 0.5) / count - 0.5) * length;
+      t.set(0, slope(z), 1).normalize();
+      n.set(0, t.z, -t.y);
+      addStick(0.0008 * Math.sin(i * 2.3), deck(z) - BRIDGE.thickness / 2, z, across, n, BRIDGE.width + 0.006, 1, TINTS[i % TINTS.length]);
+    }
+
+    // Stringers under the deck and handrails on top, built from short straight
+    // sticks that follow the deck.
+    const segments = Math.max(3, Math.ceil(length / 0.045));
+    const segment = length / segments;
+    const sideX = BRIDGE.width / 2 - 0.004;
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < segments; i++) {
+        const z0 = -half + i * segment;
+        const z1 = z0 + segment;
+        const y0 = deck(z0);
+        const y1 = deck(z1);
+        t.set(0, y1 - y0, segment);
+        const size = t.length() + STICK_WIDTH * 0.8;
+        const ym = (y0 + y1) / 2;
+        addStick(side * sideX, ym - BRIDGE.thickness - STICK_WIDTH * 0.45, (z0 + z1) / 2, t, across, size, 0.9, DARK);
+        addStick(side * (BRIDGE.width / 2 + 0.0005), ym + BRIDGE.rail, (z0 + z1) / 2, t, across, size, 0.7, DARK);
+      }
+      const posts = Math.max(2, Math.round(length / 0.065)) + 1;
+      for (let i = 0; i < posts; i++) {
+        const z = (i / (posts - 1) - 0.5) * (length - 0.004);
+        addStick(side * (BRIDGE.width / 2 + 0.0015), deck(z) + BRIDGE.rail / 2, z, up, across, BRIDGE.rail + STICK_WIDTH, 0.75, TINTS[(i + 2) % TINTS.length]);
+      }
+    }
+
+    // Pillars: two crossed sticks each, from below the sand up past the handrail.
+    bridgeSupports(span).forEach(function (z) {
+      const top = deck(z) + BRIDGE.rail + STICK_WIDTH * 0.4;
+      for (let side = -1; side <= 1; side += 2) {
+        const x = side * (BRIDGE.width / 2 + 0.0015);
+        addStick(x, top / 2, z, up, across, top, 1, PILLAR);
+        addStick(x, top / 2, z, up, along, top, 0.9, PILLAR);
+      }
+    });
+
+    const mesh = new THREE.InstancedMesh(geometry, wood, sticks.length);
+    sticks.forEach(function (entry, i) {
+      mesh.setMatrixAt(i, entry.matrix);
+      mesh.setColorAt(i, entry.color);
+    });
+    mesh.computeBoundingSphere();
+    return mesh;
+  }
+
+  return {
+    material,
+    previewMaterial,
+    blockedMaterial,
+    create(wood, shadow, piece) {
+      const mesh = build(bridgeSpan(piece), wood);
+      mesh.castShadow = mesh.receiveShadow = shadow;
+      return mesh;
+    },
+    dispose() {
+      geometry.dispose();
+      material.map.dispose();
+      material.dispose();
+      previewMaterial.dispose();
+      blockedMaterial.dispose();
+    }
+  };
+}
