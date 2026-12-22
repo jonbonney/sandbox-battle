@@ -467,7 +467,7 @@
       }
 
       function loadSession() {
-        return import("/js/net/session.js?v=mp3");
+        return import("../net/session.js?v=mp3");
       }
 
       hostButton.addEventListener("click", function () {
@@ -548,7 +548,7 @@
         if (net) net.leave();
       };
 
-      import("/js/battle/app.js?v=mp3").then(function (mod) {
+      import("../battle/app.js?v=mp3").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();
