@@ -6,6 +6,7 @@ const NEAR_BLADES = 7000;
 const FAR_BLADES = 30000;
 const BLADE_LENGTH = 0.34;
 const SAND_CLEARANCE = 0.18;
+const YARD_BLADES_PER_M2 = 210;
 
 // A tapered, slightly twisted blade bent toward +z. The bend angle grows from
 // `lean` at the root to `end` at the tip. `sway` stores how far each vertex
@@ -95,7 +96,9 @@ function smoothstep(a, b, v) {
   return t * t * (3 - 2 * t);
 }
 
-export function addYardGrass(scene, sandbox, avoid) {
+// yard: optional { x0, x1, z0, z1 } to carry on sparser grass past FIELD_REACH out
+// to the fence.
+export function addYardGrass(scene, sandbox, avoid, yard) {
   const time = { value: 0 };
   const material = windMaterial(time);
   const hx = sandbox.width / 2 + sandbox.wall;
@@ -187,8 +190,26 @@ export function addYardGrass(scene, sandbox, avoid) {
     });
   }
 
+  // The rest of the yard, as thick as the far field's outer edge.
+  function yardField(segments) {
+    const tries = Math.ceil(YARD_BLADES_PER_M2 * (yard.x1 - yard.x0) * (yard.z1 - yard.z0) / shapes.length);
+    shapes.forEach(function (s) {
+      const geometry = bladeGeometry({ length: 1, width: 0.06, lean: s.lean, end: s.end, power: s.power, segments: segments, twist: s.twist, sway: 0.05 });
+      const mesh = instanced(geometry, tries, false);
+      let used = 0;
+      for (let i = 0; i < tries; i++) {
+        const x = yard.x0 + Math.random() * (yard.x1 - yard.x0);
+        const z = yard.z0 + Math.random() * (yard.z1 - yard.z0);
+        if (outside(x, z) <= FIELD_REACH || blocked(x, z)) continue;
+        setBlade(mesh, used++, x, z, Math.random() * Math.PI * 2, BLADE_LENGTH * (0.96 + Math.random() * 0.08));
+      }
+      mesh.count = used;
+    });
+  }
+
   field(NEAR_BLADES, 0.002, NEAR_BAND, 8, true);
   field(FAR_BLADES, NEAR_BAND, FIELD_REACH, 4, false);
+  if (yard) yardField(3);
 
   meshes.forEach(function (mesh) {
     mesh.instanceMatrix.needsUpdate = true;

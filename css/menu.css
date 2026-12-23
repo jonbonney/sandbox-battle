@@ -229,8 +229,70 @@ kbd {
   margin-top: 8px;
 }
 
+.pane-title {
+  margin: 0 0 14px;
+  font-family: "Arial Black", "Segoe UI", Impact, sans-serif;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.battle-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.battle-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.castle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 236px;
+  overflow: auto;
+  padding: 2px 4px 4px 2px;
+}
+
+.castle-list[hidden],
+.castle-note[hidden],
+.play-solo[hidden] {
+  display: none;
+}
+
+.castle-pick {
+  opacity: 0.78;
+}
+
+.castle-pick[aria-selected="true"] {
+  opacity: 1;
+  border-color: #3e2614;
+  box-shadow: 0 0 0 3px #ef3d32;
+}
+
+.castle-note {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.play-solo {
+  width: 100%;
+  min-height: 84px;
+}
+
+.battle-pane .coop {
+  background: rgba(255, 246, 228, 0.35);
+}
+
 @media (max-width: 680px) {
-  .modes {
+  .modes,
+  .battle-columns {
     grid-template-columns: 1fr;
   }
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=mp12";
+import { SANDBOX } from "../build/sandbox.js?v=mp31";
 
 export const FLAG_HEALTH = 150;
 const POLE_HEIGHT = 0.075;
@@ -53,7 +53,15 @@ function buildModel(clothColor, ghost) {
       }
     });
   }
-  return { group: group, cloth: cloth, clothMat: clothMat, materials: materials, rest: clothGeo.attributes.position.array.slice() };
+  return { group: group, base: base, cloth: cloth, clothMat: clothMat, materials: materials, rest: clothGeo.attributes.position.array.slice() };
+}
+
+// The flag on its own, as a teammate carries it before planting: the pole points up
+// from its foot, with no base. Returns the group and the height of the pole.
+export function createFlagModel() {
+  const model = buildModel("#e5483b", false);
+  model.base.visible = false;
+  return { group: model.group, height: POLE_HEIGHT, materials: model.materials };
 }
 
 function inSandbox(x, z) {

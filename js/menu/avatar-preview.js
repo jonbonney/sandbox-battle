@@ -1,0 +1,351 @@
+import * as THREE from "three";
+import { npcParts } from "../build/npc.js?v=look1";
+
+// The player's explorer on a stand: turning slowly, or at rest facing `rest`
+// (radians; negative turns toward screen left). Drag to spin either way.
+// In a co-op room the squad stands in a wedge behind the first figure (you),
+// each with its own idle.
+const TURN_SPEED = 0.45;
+// Facing the camera, a figure's right shoulder is toward screen left (-x):
+// second behind your right, third behind your left, fourth behind the second's right.
+const FORMATION = [
+  { x: 0, z: 0 },
+  { x: -50, z: -40 },
+  { x: 50, z: -40 },
+  { x: -100, z: -80 }
+];
+const BASE_DISTANCE = 310;
+export function startAvatarPreview(host, look, options) {
+  const opts = options || {};
+  const canvas = document.createElement("canvas");
+  canvas.className = "avatar-preview";
+  canvas.setAttribute("aria-hidden", "true");
+  host.appendChild(canvas);
+
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight("#fff4dc", "#3b4a2c", 1.6));
+  const key = new THREE.DirectionalLight("#fff1d6", 2.6);
+  key.position.set(60, 140, 120);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 1024);
+  key.shadow.camera.left = -150;
+  key.shadow.camera.right = 150;
+  key.shadow.camera.bottom = -150;
+  key.shadow.camera.top = 150;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight("#9fd2ff", 1.4);
+  rim.position.set(-90, 80, -110);
+  scene.add(rim);
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 260),
+    new THREE.ShadowMaterial({ opacity: 0.35 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const camera = new THREE.PerspectiveCamera(30, 1, 1, 2000);
+  let centerX = 0;
+
+  const geometry = new THREE.SphereGeometry(1, 24, 18);
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.55 });
+  let figures = [];
+
+  // Everything above the collar turns with the head, pivoting at the neck.
+  const NECK_Y = 60;
+  const isHead = (p) => p[2] >= 64;
+  const isEye = (p) => p[2] === 75 && p[5] === 3;
+  const isShine = (p) => p[0] === "#fff8ed";
+
+  const part = new THREE.Object3D();
+  const toNeck = new THREE.Matrix4().makeTranslation(0, -NECK_Y, 0);
+  const fromNeck = new THREE.Matrix4().makeTranslation(0, NECK_Y, 0);
+  const turn = new THREE.Matrix4();
+  const tilt = new THREE.Euler(0, 0, 0, "YXZ");
+  const m = new THREE.Matrix4();
+  const between = (a, b) => a + Math.random() * (b - a);
+  const side = () => (Math.random() < 0.5 ? -1 : 1);
+
+  function placePart(fig, i, closed) {
+    const p = fig.parts[i];
+    const squash = isEye(p) ? 1 - 0.88 * closed : isShine(p) ? 1 - closed : 1;
+    part.position.set(p[1], p[2], p[3]);
+    part.scale.set(p[4] * (isShine(p) ? squash : 1), p[5] * squash, p[6]);
+    part.rotation.set(0, 0, p[7] || 0);
+    part.updateMatrix();
+    fig.mesh.setMatrixAt(i, isHead(p) ? m.multiplyMatrices(fig.head, part.matrix) : part.matrix);
+  }
+
+  function makeFigure(figLook, born) {
+    const parts = npcParts(figLook);
+    const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
+    mesh.castShadow = true;
+    const group = new THREE.Group();
+    group.add(mesh);
+    scene.add(group);
+    const fig = {
+      key: JSON.stringify(figLook),
+      parts: parts,
+      mesh: mesh,
+      group: group,
+      head: new THREE.Matrix4(),
+      x: 0,
+      z: 0,
+      born: born,
+      phase: Math.random() * Math.PI * 2,
+      idle: {
+        yaw: 0, roll: 0, nod: 0,
+        target: { yaw: 0, roll: 0, nod: 0 },
+        queue: [],
+        nextLook: between(0.6, 2),
+        blinks: [],
+        nextBlink: between(0.8, 2.6)
+      }
+    };
+    const c = new THREE.Color();
+    parts.forEach(function (p, i) {
+      placePart(fig, i, 0);
+      mesh.setColorAt(i, c.set(p[0]));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    return fig;
+  }
+
+  function dropFigure(fig) {
+    scene.remove(fig.group);
+    fig.mesh.dispose();
+    if (fig.tag) fig.tag.remove();
+  }
+
+  // A name plate under the figure's feet, with an optional badge ("Host", "You").
+  function setTag(fig, name, badge) {
+    if (!name) {
+      if (fig.tag) fig.tag.remove();
+      fig.tag = null;
+      return;
+    }
+    if (!fig.tag) {
+      fig.tag = document.createElement("div");
+      fig.tag.className = "avatar-tag";
+      host.appendChild(fig.tag);
+    }
+    fig.tag.textContent = "";
+    const label = document.createElement("span");
+    label.className = "avatar-tag-name";
+    label.textContent = name;
+    fig.tag.appendChild(label);
+    if (badge) {
+      const chip = document.createElement("span");
+      chip.className = "avatar-tag-badge";
+      chip.textContent = badge;
+      fig.tag.appendChild(chip);
+    }
+  }
+
+  // Each entry is a look, or { look, name, badge } for a labeled figure.
+  // Keeps figures whose look is unchanged, so a friend joining doesn't
+  // restart everyone else's idle; anyone new pops in.
+  function setLooks(list) {
+    const now = performance.now() / 1000;
+    const keep = figures.slice();
+    const entries = list.map(function (item) { return item && item.look ? item : { look: item }; });
+    const next = entries.map(function (entry, i) {
+      const k = JSON.stringify(entry.look);
+      const at = keep.findIndex(function (f) { return f.key === k; });
+      if (at >= 0) return keep.splice(at, 1)[0];
+      return makeFigure(entry.look, figures.length || i ? now : -1);
+    });
+    keep.forEach(dropFigure);
+    figures = next;
+    figures.forEach(function (fig, i) {
+      const spot = FORMATION[i % FORMATION.length];
+      fig.x = spot.x;
+      fig.z = spot.z;
+      if (fig.born === now) fig.group.position.set(fig.x, 0, fig.z);
+      setTag(fig, entries[i].name, entries[i].badge);
+    });
+  }
+
+  const feet = new THREE.Vector3();
+  function placeTags(width, height) {
+    figures.forEach(function (fig) {
+      if (!fig.tag) return;
+      feet.set(fig.group.position.x, 0, fig.group.position.z).project(camera);
+      fig.tag.style.transform = "translate(" + ((feet.x + 1) / 2 * width).toFixed(1) + "px," + ((1 - feet.y) / 2 * height + 14).toFixed(1) + "px) translateX(-50%)";
+      fig.tag.style.zIndex = String(100 + Math.round(fig.z));
+    });
+  }
+
+  function setLook(next) {
+    setLooks([next]);
+  }
+  setLooks([look]);
+
+  // Idle: the head drifts between a few poses and the eyes blink, each on
+  // its own loose random schedule so it never settles into a loop.
+  function planLook(idle, t) {
+    const r = Math.random();
+    const s = side();
+    if (r < 0.35) {
+      idle.queue = [{ at: t, yaw: s * between(0.22, 0.45), roll: 0, nod: between(-0.04, 0.05) }];
+    } else if (r < 0.55) {
+      idle.queue = [{ at: t, yaw: 0, roll: 0, nod: 0 }];
+    } else if (r < 0.78) {
+      idle.queue = [{ at: t, yaw: s * between(0.08, 0.18), roll: -s * between(0.1, 0.16), nod: 0.04 }];
+    } else {
+      // A look around: one way, then the other, then back.
+      idle.queue = [
+        { at: t, yaw: s * 0.4, roll: 0, nod: 0 },
+        { at: t + 0.9, yaw: -s * 0.4, roll: 0, nod: 0 },
+        { at: t + 1.9, yaw: 0, roll: 0, nod: 0 }
+      ];
+    }
+    idle.nextLook = t + between(1.8, 4.2) + (idle.queue.length > 1 ? 2 : 0);
+  }
+
+  function planBlink(idle, t) {
+    const r = Math.random();
+    if (r < 0.6) idle.blinks.push({ at: t, dur: 0.15 });
+    else if (r < 0.85) idle.blinks.push({ at: t, dur: 0.12 }, { at: t + 0.24, dur: 0.12 });
+    else idle.blinks.push({ at: t, dur: 0.42 });
+    idle.nextBlink = t + between(1.8, 5);
+  }
+
+  function blinkAmount(idle, t) {
+    let closed = 0;
+    idle.blinks = idle.blinks.filter(function (b) { return t < b.at + b.dur; });
+    idle.blinks.forEach(function (b) {
+      const u = (t - b.at) / b.dur;
+      if (u > 0) closed = Math.max(closed, Math.sin(Math.PI * u));
+    });
+    return closed;
+  }
+
+  function animateIdle(fig, t, dt) {
+    const idle = fig.idle;
+    if (t >= idle.nextLook) planLook(idle, t);
+    while (idle.queue.length && t >= idle.queue[0].at) idle.target = idle.queue.shift();
+    if (t >= idle.nextBlink) planBlink(idle, t);
+    const ease = Math.min(1, dt * 3.5);
+    idle.yaw += (idle.target.yaw - idle.yaw) * ease;
+    idle.roll += (idle.target.roll - idle.roll) * ease;
+    idle.nod += (idle.target.nod - idle.nod) * ease;
+
+    tilt.set(idle.nod, idle.yaw, idle.roll);
+    turn.makeRotationFromEuler(tilt);
+    fig.head.multiplyMatrices(fromNeck, turn).multiply(toNeck);
+    const closed = blinkAmount(idle, t);
+    for (let i = 0; i < fig.parts.length; i++) {
+      if (isHead(fig.parts[i])) placePart(fig, i, closed);
+    }
+    fig.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function popScale(fig, t) {
+    if (fig.born < 0) return 1;
+    const u = Math.min(1, (t - fig.born) / 0.45);
+    const c = 1.7;
+    return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+  }
+
+  let spin = opts.spin !== false;
+  let rest = opts.rest || 0;
+  let settling = !spin;
+  let angle = spin ? 0.5 : rest;
+  let dragging = null;
+
+  function setSpin(on, restAngle) {
+    spin = on;
+    if (typeof restAngle === "number") rest = restAngle;
+    settling = !on;
+  }
+
+  canvas.addEventListener("pointerdown", function (event) {
+    settling = false;
+    dragging = { x: event.clientX, angle: angle };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", function (event) {
+    if (!dragging) return;
+    angle = dragging.angle + (event.clientX - dragging.x) * 0.012;
+  });
+  function release() {
+    dragging = null;
+  }
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+
+  function resize() {
+    const width = Math.max(1, canvas.clientWidth);
+    const height = Math.max(1, canvas.clientHeight);
+    if (canvas.width !== Math.round(width * renderer.getPixelRatio()) || canvas.height !== Math.round(height * renderer.getPixelRatio())) {
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  let frame = 0;
+  let last = performance.now();
+  function tick(now) {
+    frame = requestAnimationFrame(tick);
+    const dt = Math.min(0.1, (now - last) / 1000);
+    const t = now / 1000;
+    last = now;
+    if (!dragging && spin) {
+      angle += TURN_SPEED * dt;
+    } else if (!dragging && settling) {
+      // Ease back to the rest pose the short way round.
+      const off = Math.atan2(Math.sin(rest - angle), Math.cos(rest - angle));
+      angle += off * Math.min(1, dt * 6);
+      if (Math.abs(off) < 0.001) settling = false;
+    }
+    resize();
+    const glide = Math.min(1, dt * 5);
+    const crowd = figures.length > 1;
+    figures.forEach(function (fig) {
+      fig.group.position.x += (fig.x - fig.group.position.x) * glide;
+      fig.group.position.z += (fig.z - fig.group.position.z) * glide;
+      fig.group.position.y = Math.sin(t / 0.9 + fig.phase) * 0.8;
+      // The ones off to the side turn a little toward the middle.
+      fig.group.rotation.y = angle - (crowd ? fig.x * 0.003 : 0);
+      fig.group.scale.setScalar(popScale(fig, t));
+      animateIdle(fig, t, dt);
+    });
+    // The camera never backs up, so nobody shrinks as the squad grows.
+    // Centered on the group, which leans left once a fourth joins.
+    const xs = figures.map(function (fig) { return fig.x; });
+    const middle = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
+    centerX += (middle - centerX) * Math.min(1, dt * 4);
+    camera.position.set(centerX, 66, BASE_DISTANCE);
+    camera.lookAt(centerX, 48, 0);
+    renderer.render(scene, camera);
+    placeTags(canvas.clientWidth, canvas.clientHeight);
+  }
+  frame = requestAnimationFrame(tick);
+
+  return {
+    setLook: setLook,
+    setLooks: setLooks,
+    setSpin: setSpin,
+    stop: function () {
+      cancelAnimationFrame(frame);
+      figures.forEach(dropFigure);
+      geometry.dispose();
+      material.dispose();
+      floor.geometry.dispose();
+      floor.material.dispose();
+      renderer.dispose();
+      canvas.remove();
+    }
+  };
+}

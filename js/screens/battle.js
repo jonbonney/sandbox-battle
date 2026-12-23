@@ -7,6 +7,13 @@
     { icon: "ray", label: "Ray gun" },
     { icon: "bat", label: "Bat" }
   ];
+  var ICON_HEART =
+    '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.7 3.8 4.2 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></svg>';
+  var ICON_FLAG =
+    '<svg viewBox="0 0 24 24"><path d="M6 3v18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4h12l-3 4.5L19 13H7z" fill="currentColor"/></svg>';
+  var ICON_BUG =
+    '<svg viewBox="0 0 24 24"><path d="M6.5 10 3 8M6 14H2.5M6.5 18 3 20M17.5 10 21 8M18 14h3.5M17.5 18l3.5 2M10.5 4 9 2M13.5 4 15 2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+    '<circle cx="12" cy="6.5" r="3.2" fill="currentColor"/><ellipse cx="12" cy="14.5" rx="6" ry="6.8" fill="currentColor"/></svg>';
 
   Sandbox.registerScreen("battle", {
     title: function () { return "Battle · Sandbox Battle"; },
@@ -18,20 +25,28 @@
         '<div class="crosshair" aria-hidden="true"></div>' +
         '<div class="hurt-flash" data-hurt aria-hidden="true"></div>' +
         '<div class="health" aria-label="Health">' +
-        '  <span class="health-label">Health</span>' +
-        '  <span class="health-bar"><span class="health-fill" data-health-fill></span></span>' +
-        '  <span class="health-value" data-health-value>100</span>' +
+        '  <span class="hud-badge heart" aria-hidden="true">' + ICON_HEART + "</span>" +
+        '  <span class="health-body">' +
+        '    <span class="health-top"><span class="health-label">Health</span><span class="health-value" data-health-value>100</span></span>' +
+        '    <span class="health-bar"><span class="health-fill" data-health-fill></span></span>' +
+        "  </span>" +
         "</div>" +
         '<div class="health flag-health" data-flag-health aria-label="Flag health">' +
-        '  <span class="health-label">Flag</span>' +
-        '  <span class="health-bar"><span class="health-fill" data-flag-fill></span></span>' +
-        '  <span class="health-value" data-flag-value>150</span>' +
+        '  <span class="hud-badge flag" aria-hidden="true">' + ICON_FLAG + "</span>" +
+        '  <span class="health-body">' +
+        '    <span class="health-top"><span class="health-label">Flag</span><span class="health-value" data-flag-value>150</span></span>' +
+        '    <span class="health-bar"><span class="health-fill" data-flag-fill></span></span>' +
+        "  </span>" +
         "</div>" +
         '<p class="flag-hint" data-flag-hint hidden>Aim at open sand and click to plant your flag</p>' +
         '<p class="down-hint" data-down-hint hidden>You\'re down. Your squad brings you back by clearing the wave.</p>' +
+        '<p class="down-hint" data-start-hint hidden>Click to start</p>' +
         '<span class="bug-tracker flag-marker" data-flag-marker hidden aria-hidden="true"></span>' +
         '<div class="wave-pill" data-wave aria-live="polite">Get ready…</div>' +
-        '<div class="kill-count" data-kills aria-label="Bugs squished">0 bugs</div>' +
+        '<div class="kill-count" aria-label="Bugs squished">' +
+        '  <span class="hud-badge bug" aria-hidden="true">' + ICON_BUG + "</span>" +
+        '  <span class="kill-num" data-kills>0</span><span class="kill-label" data-kills-label>bugs</span>' +
+        "</div>" +
         '<div class="bug-trackers" aria-hidden="true">' +
         '  <span class="bug-tracker" data-tracker hidden></span>' +
         '  <span class="bug-tracker" data-tracker hidden></span>' +
@@ -56,34 +71,20 @@
         '  <span class="ammo-reserve">/ <span data-ammo-reserve>90</span></span>' +
         '  <span class="ammo-status" data-ammo-status></span>' +
         "</div>" +
-        '<div class="build-menu" data-battle-menu>' +
+        '<div class="build-menu" data-battle-menu hidden>' +
         '  <div class="build-menu-card" role="dialog" aria-modal="true" aria-labelledby="battle-menu-title">' +
         '    <h2 id="battle-menu-title" data-battle-title>Battle</h2>' +
         '    <p class="battle-castle" data-battle-castle></p>' +
         '    <p class="battle-result" data-battle-result hidden></p>' +
-        '    <label class="battle-pick" data-battle-pick-wrap hidden>' +
-        "      <span>Castle</span>" +
-        '      <select data-battle-pick></select>' +
-        "    </label>" +
         '    <button type="button" class="build-back" data-battle-play>Play</button>' +
-        '    <div class="coop" data-coop>' +
+        '    <div class="coop" data-coop hidden>' +
         '      <p class="coop-title">Co-op</p>' +
-        '      <div class="coop-setup" data-coop-setup>' +
-        '        <input type="text" data-coop-name maxlength="16" placeholder="Your name" aria-label="Name" autocomplete="off">' +
-        '        <input type="text" class="coop-code" data-coop-code maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" spellcheck="false">' +
-        '        <button type="button" class="build-back" data-coop-host>Host a room</button>' +
-        '        <button type="button" class="build-back" data-coop-join>Join</button>' +
-        "      </div>" +
-        '      <div class="coop-lobby" data-coop-lobby hidden>' +
-        '        <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
-        '        <ul class="coop-players" data-coop-players></ul>' +
-        '        <button type="button" class="build-back" data-coop-start hidden>Start</button>' +
-        '        <p class="coop-wait" data-coop-wait hidden>Waiting for the host to start…</p>' +
-        '        <button type="button" class="coop-leave" data-coop-leave>Leave room</button>' +
-        "      </div>" +
+        '      <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
+        '      <ul class="coop-players" data-coop-players></ul>' +
         '      <p class="coop-status" data-coop-status hidden></p>' +
+        '      <button type="button" class="coop-leave" data-coop-leave>Leave room</button>' +
         "    </div>" +
-        '    <button type="button" class="build-back" data-go="menu">Back to the yard</button>' +
+        '    <button type="button" class="build-back" data-go="menu">Exit Battle</button>' +
         '    <div data-music></div>' +
         '    <p class="battle-goal" data-battle-goal>Plant your flag, then defend it. Bugs will go after you and the flag. If the flag falls or you do, it\'s over. Clearing a wave refills ammo and heals you.</p>' +
         '    <p class="battle-controls">WASD move · Mouse look · Space jump · Shift run · C crouch · Walk into a wall to climb · Left click shoot · R reload · 1–5 or scroll to switch weapons · Esc pause</p>' +
@@ -124,38 +125,26 @@
       var flagHint = root.querySelector("[data-flag-hint]");
       var flagMarker = root.querySelector("[data-flag-marker]");
       var downHint = root.querySelector("[data-down-hint]");
+      var startHint = root.querySelector("[data-start-hint]");
+      var autoStart = true;
+      var waitingForClick = false;
       var lastFlag = -1;
       var killCount = root.querySelector("[data-kills]");
+      var killLabel = root.querySelector("[data-kills-label]");
       var placingState = "";
       var bannerTimer = 0;
       var started = false;
       var over = false;
 
       var castleText = root.querySelector("[data-battle-castle]");
-      var pickWrap = root.querySelector("[data-battle-pick-wrap]");
-      var pick = root.querySelector("[data-battle-pick]");
       var battleModule = null;
-      var builds = (Sandbox.listBuilds ? Sandbox.listBuilds() : []).filter(function (b) {
-        return Array.isArray(b.pieces) && b.pieces.length;
-      });
-      if (builds.length > 1) {
-        builds.forEach(function (b) {
-          var option = document.createElement("option");
-          option.value = b.id;
-          option.textContent = b.name || "Build";
-          pick.appendChild(option);
-        });
-        pickWrap.hidden = false;
-        castleText.hidden = true;
-      }
 
       var hud = {
         setStatus: function (text) {
           wavePill.textContent = text;
         },
-        setCastle: function (name, buildId) {
+        setCastle: function (name) {
           castleText.textContent = "Castle: " + name;
-          if (buildId) pick.value = buildId;
         },
         setWeapon: function (index) {
           var nodes = root.querySelectorAll("[data-weapon-slot]");
@@ -176,6 +165,11 @@
           else ammoStatus.textContent = "";
         },
         setPlaying: function (playing, message) {
+          // Jumping straight in: if the browser wouldn't grab the mouse yet, wait for a click
+          // on the battle instead of opening the menu.
+          if (waitingForClick && !playing) return;
+          waitingForClick = false;
+          startHint.hidden = true;
           if (playing) started = true;
           menu.hidden = playing;
           flagHint.style.visibility = playing ? "" : "hidden";
@@ -185,7 +179,7 @@
           goal.hidden = started;
           status.hidden = !message;
           status.textContent = message || "";
-          if (!playing) playButton.focus();
+          if (!playing) playButton.focus({ focusVisible: false });
         },
         setHealth: function (value, max) {
           var pct = Math.max(0, Math.min(1, value / max));
@@ -199,7 +193,8 @@
           }
         },
         setKills: function (count) {
-          killCount.textContent = count + (count === 1 ? " bug" : " bugs");
+          killCount.textContent = count;
+          killLabel.textContent = count === 1 ? "bug" : "bugs";
         },
         setFlagMarker: function (t) {
           placeMarker(flagMarker, t);
@@ -268,7 +263,7 @@
           hud.setTrackers([]);
           hud.setFlagMarker(null);
           flagHint.hidden = true;
-          playButton.focus();
+          playButton.focus({ focusVisible: false });
         }
       };
 
@@ -307,7 +302,14 @@
         placingState = "";
         flagHint.hidden = true;
         downHint.hidden = true;
-        hud.setPlaying(false);
+        if (autoStart) {
+          // Straight in on arrival: the menu never shows unless the player asks for it.
+          autoStart = false;
+          waitingForClick = true;
+          startHint.hidden = false;
+        } else {
+          hud.setPlaying(false);
+        }
         hud.setHealth(100, 100);
         wavePill.textContent = "Get ready…";
         var coop = net && net.started();
@@ -315,6 +317,7 @@
           ? { net: net, castle: net.castle() }
           : { buildId: Sandbox.battleBuildId });
         syncCoop();
+        if (waitingForClick) root._battle.play();
       }
 
       // A fresh canvas, since stopping a battle throws away its WebGL context.
@@ -339,72 +342,33 @@
           root._battle.play();
         }
       });
-      playButton.focus();
+      playButton.focus({ focusVisible: false });
 
-      pick.addEventListener("change", function () {
-        if (!battleModule) return;
-        Sandbox.battleBuildId = pick.value;
-        restart();
-        pick.focus();
-      });
+      // Esc before the first click opens the menu as usual.
+      function onKey(event) {
+        if (event.key !== "Escape" || !waitingForClick) return;
+        waitingForClick = false;
+        hud.setPlaying(false);
+      }
+      document.addEventListener("keydown", onKey);
+      root._unbindKeys = function () { document.removeEventListener("keydown", onKey); };
 
-      // Co-op: host a room or join one by code, wait in the lobby, then the
-      // host starts everyone on the host's castle.
-      var NAME_KEY = "sandbox-battle.name";
+      // Co-op: the room handed over by the battle menu once the host started the match.
       var local = /[?&]net=local\b/.test(location.search);
-      var net = null;
+      var net = Sandbox.coop && Sandbox.coop.net && Sandbox.coop.net.started() ? Sandbox.coop.net : null;
+      Sandbox.coop = null;
       var netOff = [];
-      var coopSetup = root.querySelector("[data-coop-setup]");
-      var coopLobby = root.querySelector("[data-coop-lobby]");
+      var coopBox = root.querySelector("[data-coop]");
       var coopStatus = root.querySelector("[data-coop-status]");
-      var nameInput = root.querySelector("[data-coop-name]");
-      var codeInput = root.querySelector("[data-coop-code]");
-      var hostButton = root.querySelector("[data-coop-host]");
-      var joinButton = root.querySelector("[data-coop-join]");
       var roomText = root.querySelector("[data-coop-room]");
       var copyButton = root.querySelector("[data-coop-copy]");
       var playerList = root.querySelector("[data-coop-players]");
-      var startButton = root.querySelector("[data-coop-start]");
-      var waitText = root.querySelector("[data-coop-wait]");
       var leaveButton = root.querySelector("[data-coop-leave]");
       var soloGoal = goal.textContent;
-      var closedText = {
-        "not-found": "Couldn't find that room. Check the code, and make sure the host is still in it.",
-        blocked: "Found the room, but your network blocked the connection to the host. Try both being on the same Wi-Fi, or turning off a VPN.",
-        full: "That room is full (4 players).",
-        version: "That room is running a different version of the game. Everyone should refresh the page.",
-        "host-left": "The host left, so the room closed."
-      };
-
-      try {
-        nameInput.value = localStorage.getItem(NAME_KEY) || "";
-      } catch (err) {
-        // Storage can be blocked; the name just won't be remembered.
-      }
-      var invite = /[?&]room=([A-Za-z0-9]+)/.exec(location.search);
-      if (invite) {
-        codeInput.value = invite[1].toUpperCase().slice(0, 5);
-        setCoopStatus("You were invited to room " + codeInput.value + ". Pick a name and click Join.");
-      }
 
       function setCoopStatus(text) {
         coopStatus.hidden = !text;
         coopStatus.textContent = text || "";
-      }
-
-      function playerName() {
-        var name = nameInput.value.trim().slice(0, 16);
-        try {
-          localStorage.setItem(NAME_KEY, name);
-        } catch (err) {
-          // Not remembered.
-        }
-        return name || "Soldier";
-      }
-
-      function setBusy(busy) {
-        hostButton.disabled = busy;
-        joinButton.disabled = busy;
       }
 
       function renderPlayers(list) {
@@ -420,108 +384,42 @@
         });
       }
 
-      // Which co-op controls show: setup, the lobby, or the lobby during a match.
       function syncCoop() {
-        var inRoom = !!net;
-        var live = inRoom && net.started();
-        coopSetup.hidden = inRoom;
-        coopLobby.hidden = !inRoom;
-        startButton.hidden = !inRoom || !net.isHost || live;
-        waitText.hidden = !inRoom || net.isHost || live;
-        playButton.hidden = inRoom && !live;
-        pick.disabled = inRoom;
-        goal.textContent = live
+        coopBox.hidden = !net;
+        goal.textContent = net
           ? (net.isHost ? "You're the host: plant the flag to start the waves. " : "The host plants the flag. ") +
             "Bugs go after whoever is closest, and the flag. If you go down, you're back when the wave is cleared. If the flag falls or the whole squad is down, it's over."
           : soloGoal;
-        if (inRoom) roomText.textContent = net.code;
+        if (net) roomText.textContent = net.code;
       }
 
-      function attach(session) {
-        net = session;
-        setBusy(false);
-        setCoopStatus("");
+      // Back to the battle menu, with a note on why if the room closed.
+      function toBattleMenu(notice) {
+        Sandbox.menuPane = "battle";
+        Sandbox.coopNotice = notice || null;
+        Sandbox.go("menu");
+      }
+
+      if (net) {
         renderPlayers(net.players());
         netOff.push(net.on("players", renderPlayers));
         netOff.push(net.on("blocked", function () {
           setCoopStatus("Someone found your room but couldn't connect: one of your networks is blocking it.");
         }));
+        // The host started the next match.
         netOff.push(net.on("start", function () {
           if (!battleModule) return;
           restart();
-          setCoopStatus(net.isHost ? "" : "The host started the match. Click Play to jump in.");
+          setCoopStatus(net.isHost ? "" : "The host started a new match. Click Play to jump in.");
         }));
         netOff.push(net.on("closed", function (reason) {
-          var wasLive = net && net.started();
-          detach();
-          setCoopStatus(closedText[reason] || "");
-          if (wasLive && battleModule) restart();
+          netOff.forEach(function (off) { off(); });
+          netOff = [];
+          net = null;
+          toBattleMenu(Sandbox.coopClosedText[reason]);
         }));
-        syncCoop();
-        if (net.started() && battleModule) restart();
       }
-
-      function detach() {
-        netOff.forEach(function (off) { off(); });
-        netOff = [];
-        net = null;
-        syncCoop();
-      }
-
-      function loadSession() {
-        return import("../net/session.js?v=mp13");
-      }
-
-      hostButton.addEventListener("click", function () {
-        setBusy(true);
-        setCoopStatus("Opening a room…");
-        loadSession().then(function (mod) {
-          return mod.hostGame({ name: playerName(), local: local });
-        }).then(attach).catch(function (err) {
-          setBusy(false);
-          setCoopStatus("Couldn't open a room. " + (err && err.message ? err.message : ""));
-        });
-      });
-
-      function join() {
-        var code = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-        if (code.length !== 5) {
-          setCoopStatus("Room codes are 5 letters and numbers.");
-          codeInput.focus();
-          return;
-        }
-        setBusy(true);
-        setCoopStatus("Looking for room " + code + "…");
-        loadSession().then(function (mod) {
-          return mod.joinGame(code, { name: playerName(), local: local });
-        }).then(function (session) {
-          // Stay in "looking" until the host's welcome or a failure arrives.
-          var off = [];
-          function done() { off.forEach(function (f) { f(); }); }
-          off.push(session.on("players", function () { done(); attach(session); }));
-          off.push(session.on("closed", function (reason) {
-            done();
-            setBusy(false);
-            setCoopStatus(closedText[reason] || "");
-          }));
-        }).catch(function (err) {
-          setBusy(false);
-          setCoopStatus("Couldn't join. " + (err && err.message ? err.message : ""));
-        });
-      }
-
-      joinButton.addEventListener("click", join);
-      codeInput.addEventListener("keydown", function (event) {
-        if (event.key === "Enter") join();
-      });
-      codeInput.addEventListener("input", function () {
-        codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
-      });
-
-      startButton.addEventListener("click", function () {
-        if (!net || !battleModule) return;
-        net.start(battleModule.loadCastle(Sandbox.battleBuildId));
-      });
+      syncCoop();
 
       leaveButton.addEventListener("click", function () {
         if (net) net.leave();
@@ -529,7 +427,7 @@
 
       copyButton.addEventListener("click", function () {
         if (!net) return;
-        var link = location.origin + location.pathname + "?room=" + net.code + (local ? "&net=local" : "") + "#/battle";
+        var link = location.origin + location.pathname + "?room=" + net.code + (local ? "&net=local" : "") + "#/menu";
         function copied() {
           copyButton.textContent = "Copied!";
           setTimeout(function () { copyButton.textContent = "Copy invite link"; }, 1500);
@@ -541,21 +439,21 @@
         }
       });
 
-      // Typing in the co-op fields shouldn't fire game hotkeys.
-      [nameInput, codeInput].forEach(function (input) {
-        input.addEventListener("keydown", function (event) { event.stopPropagation(); });
-      });
-
       root._leaveNet = function () {
+        netOff.forEach(function (off) { off(); });
+        netOff = [];
         if (net) net.leave();
+        net = null;
       };
 
-      import("../battle/app.js?v=mp12").then(function (mod) {
+      import("../battle/app.js?v=look2").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();
       }).catch(function (err) {
         if (id !== loadId) return;
+        // Still offer a way out.
+        menu.hidden = false;
         var error = root.querySelector("[data-build-error]");
         if (error) {
           error.hidden = false;
@@ -567,6 +465,7 @@
       loadId += 1;
       if (node && node._leaveNet) node._leaveNet();
       if (node && node._unbindMusic) node._unbindMusic();
+      if (node && node._unbindKeys) node._unbindKeys();
       if (node && node._battle) node._battle.stop();
       if (node) node._battle = null;
     }

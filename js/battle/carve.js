@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=mp12";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=mp31";
 
-// Packed sand pieces become voxel grids the first time a blast reaches them.
+// Packed sand pieces become voxel grids the first time a blast or shot reaches them.
 // Holes are subtracted from the grid and the mesh is rebuilt from it, so the
 // geometry, shadows, bullet hits and footing all follow the real shape.
 const VOXEL = 0.0035;
@@ -108,6 +108,111 @@ function carveGrid(grid, cx, cy, cz, radius) {
     }
   }
   return touched;
+}
+
+// Sand less than five cells thick can't hold itself up, except resting on the
+// ground. Cells within REACH steps of sturdy sand still stand, which keeps the
+// edges and corners of untouched sand.
+const REACH = 6;
+
+// Removes sand that no longer connects to the piece's base through sturdy sand,
+// along with slivers too narrow to stand. Returns the loose sand as
+// { x, y, z, count } in the grid's frame (its centre and cell count), or null.
+function dropLoose(grid) {
+  const nx = grid.nx;
+  const ny = grid.ny;
+  const nz = grid.nz;
+  const d = grid.data;
+  const size = nx * ny * nz;
+  if (!grid.reached) {
+    grid.reached = new Uint8Array(size);
+    grid.queue = new Int32Array(size);
+  }
+  const reached = grid.reached;
+  const queue = grid.queue;
+  const sy = nx;
+  const sz = nx * ny;
+  // Solid cells two steps from any air: reached briefly holds "one step" first.
+  function surrounded(n, inside) {
+    const i = n % nx;
+    const j = Math.floor(n / sy) % ny;
+    const k = Math.floor(n / sz);
+    if (i === 0 || j === 0 || k === 0 || i === nx - 1 || j === ny - 1 || k === nz - 1) return false;
+    return inside(n - 1) && inside(n + 1) && inside(n - sy) && inside(n + sy) && inside(n - sz) && inside(n + sz);
+  }
+  const solid = function (m) { return d[m] < 0; };
+  const deep = function (m) { return reached[m] > 0; };
+  reached.fill(0);
+  for (let n = 0; n < size; n++) {
+    if (d[n] < 0 && surrounded(n, solid)) reached[n] = 1;
+  }
+  const core = grid.core || (grid.core = new Uint8Array(size));
+  for (let n = 0; n < size; n++) core[n] = reached[n] && surrounded(n, deep) ? 1 : 0;
+  reached.fill(0);
+  let head = 0;
+  let tail = 0;
+  const low = PAD + REACH;
+  function sturdy(n) {
+    return core[n] === 1 || Math.floor(n / sy) % ny <= low;
+  }
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j <= PAD + 1; j++) {
+      let n = nx * (j + ny * k);
+      for (let i = 0; i < nx; i++, n++) {
+        if (d[n] < 0) {
+          reached[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+    }
+  }
+  // First spread through sturdy sand only, then let each cell that stands reach
+  // REACH steps into the thinner sand around it (reached holds steps + 1).
+  let pass = 0;
+  let mark = 1;
+  function visit(m) {
+    if (reached[m] || d[m] >= 0 || (pass === 0 && !sturdy(m))) return;
+    reached[m] = mark;
+    queue[tail++] = m;
+  }
+  for (; pass < 2; pass++) {
+    head = 0;
+    while (head < tail) {
+      const n = queue[head++];
+      if (pass === 1) {
+        if (reached[n] > REACH) continue;
+        mark = reached[n] + 1;
+      }
+      const i = n % nx;
+      const j = Math.floor(n / sy) % ny;
+      const k = Math.floor(n / sz);
+      if (i > 0) visit(n - 1);
+      if (i < nx - 1) visit(n + 1);
+      if (j > 0) visit(n - sy);
+      if (j < ny - 1) visit(n + sy);
+      if (k > 0) visit(n - sz);
+      if (k < nz - 1) visit(n + sz);
+    }
+  }
+  let count = 0;
+  let sx = 0;
+  let sumY = 0;
+  let sumZ = 0;
+  for (let n = 0; n < size; n++) {
+    if (d[n] >= 0 || reached[n]) continue;
+    d[n] = VOXEL;
+    count++;
+    sx += n % nx;
+    sumY += Math.floor(n / sy) % ny;
+    sumZ += Math.floor(n / sz);
+  }
+  if (!count) return null;
+  return {
+    x: grid.x0 + (sx / count) * VOXEL,
+    y: grid.y0 + (sumY / count) * VOXEL,
+    z: grid.z0 + (sumZ / count) * VOXEL,
+    count: count
+  };
 }
 
 function sampleGrid(grid, gx, gy, gz) {
@@ -273,6 +378,8 @@ export function createCarver(options) {
   const terrain = options.terrain;
   const local = new THREE.Vector3();
   const states = new Map();
+  // Pieces whose mesh is behind their grid; rebuilt once per frame by flush().
+  const dirty = new Set();
 
   function convert(object) {
     const record = object.userData.record;
@@ -310,16 +417,34 @@ export function createCarver(options) {
       const state = states.get(object) || convert(object);
       if (!carveGrid(state.grid, local.x, local.y, local.z, radius)) return;
       hit = true;
-      state.mesh.geometry.dispose();
-      state.mesh.geometry = meshGrid(state.grid);
+      dirty.add(state);
     });
     return hit;
   }
 
+  // Rebuilds the pieces carved since last time, dropping any sand left hanging.
+  // Returns the chunks that fell, as { point (world), count (cells) }.
+  function flush() {
+    const fallen = [];
+    dirty.forEach(function (state) {
+      const loose = dropLoose(state.grid);
+      if (loose) {
+        state.mesh.parent.updateWorldMatrix(true, false);
+        const point = state.mesh.parent.localToWorld(new THREE.Vector3(loose.x, loose.y, loose.z));
+        fallen.push({ point: point, count: loose.count });
+      }
+      state.mesh.geometry.dispose();
+      state.mesh.geometry = meshGrid(state.grid);
+    });
+    dirty.clear();
+    return fallen;
+  }
+
   function dispose() {
+    dirty.clear();
     states.forEach(function (state) { state.mesh.geometry.dispose(); });
     states.clear();
   }
 
-  return { carve: carve, dispose: dispose };
+  return { carve: carve, flush: flush, dispose: dispose };
 }

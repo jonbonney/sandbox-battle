@@ -3,6 +3,10 @@ import * as THREE from "three";
 const PUFF_COUNT = 360;
 const MARK_COUNT = 120;
 const BEAM_COUNT = 6;
+const TRACER_COUNT = 40;
+const TRACER_SPEED = 6;
+const TRACER_LENGTH = 0.05;
+const TRACER_WIDTH = 0.0006;
 
 function softDot() {
   const canvas = document.createElement("canvas");
@@ -89,6 +93,25 @@ export function createEffects(scene) {
     beams.push(beam);
   }
   let nextBeam = 0;
+
+  // Bullet streaks: a short bright dash that flies from the muzzle to where the shot landed.
+  const tracerMaterial = new THREE.MeshBasicMaterial({
+    color: "#ffe08a",
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false
+  });
+  const tracers = [];
+  for (let i = 0; i < TRACER_COUNT; i++) {
+    const tracer = new THREE.Mesh(beamGeometry, tracerMaterial);
+    tracer.visible = false;
+    tracer.userData = { from: new THREE.Vector3(), dir: new THREE.Vector3(), length: 0, travelled: 0 };
+    scene.add(tracer);
+    tracers.push(tracer);
+  }
+  let nextTracer = 0;
 
   const blast = new THREE.PointLight("#ffb357", 0, 0.6, 2);
   scene.add(blast);
@@ -181,6 +204,22 @@ export function createEffects(scene) {
       beam.visible = true;
     },
 
+    tracer(from, to) {
+      const tracer = tracers[nextTracer];
+      nextTracer = (nextTracer + 1) % TRACER_COUNT;
+      const s = tracer.userData;
+      s.from.copy(from);
+      s.dir.subVectors(to, from);
+      s.length = s.dir.length();
+      if (s.length < 1e-5) return;
+      s.dir.divideScalar(s.length);
+      s.travelled = 0;
+      tracer.position.copy(from);
+      tracer.scale.set(TRACER_WIDTH, 1e-5, TRACER_WIDTH);
+      tracer.quaternion.setFromUnitVectors(up, s.dir);
+      tracer.visible = true;
+    },
+
     update(dt) {
       for (let i = 0; i < PUFF_COUNT; i++) {
         const s = puffState[i];
@@ -212,6 +251,20 @@ export function createEffects(scene) {
         beam.scale.x = beam.scale.z = 0.0003 + 0.0006 * beam.material.opacity;
       });
 
+      tracers.forEach(function (tracer) {
+        if (!tracer.visible) return;
+        const s = tracer.userData;
+        s.travelled += TRACER_SPEED * dt;
+        const head = Math.min(s.length, s.travelled);
+        const tail = Math.max(0, s.travelled - TRACER_LENGTH);
+        if (tail >= s.length) {
+          tracer.visible = false;
+          return;
+        }
+        tracer.position.copy(s.from).addScaledVector(s.dir, tail);
+        tracer.scale.set(TRACER_WIDTH, Math.max(1e-5, head - tail), TRACER_WIDTH);
+      });
+
       blastTime = Math.max(0, blastTime - dt);
       blast.intensity = (blastTime / 0.3) * 0.03;
     },
@@ -224,6 +277,7 @@ export function createEffects(scene) {
       markMaterial.map.dispose();
       markMaterial.dispose();
       beamGeometry.dispose();
+      tracerMaterial.dispose();
       beams.forEach(function (beam) {
         beam.material.dispose();
       });

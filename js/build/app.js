@@ -1,7 +1,10 @@
 import * as THREE from "three";
-import { createSandboxWorld } from "./sandbox.js?v=mp12";
-import { createFlyCamera } from "./fly-camera.js?v=mp12";
-import { createSandTools } from "./bucket.js?v=mp12";
+import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=mp31";
+import { createFlyCamera } from "./fly-camera.js?v=mp31";
+import { createSandTools } from "./bucket.js?v=mp31";
+
+const THUMB_WIDTH = 320;
+const THUMB_HEIGHT = 180;
 
 function disposeObject(root) {
   root.traverse(function (node) {
@@ -30,7 +33,7 @@ export function startBuild(root) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
 
-  const world = createSandboxWorld(renderer);
+  const world = createSandboxWorld(renderer, { fullYard: true });
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 40);
   const fly = createFlyCamera(camera, canvas);
   const tools = createSandTools({
@@ -63,13 +66,38 @@ export function startBuild(root) {
     if (!buildId || !window.Sandbox || !window.Sandbox.getBuild) return;
     const build = window.Sandbox.getBuild(buildId);
     if (build && Array.isArray(build.pieces)) tools.importPieces(build.pieces);
+    if (window.Sandbox.markBuildUsed) window.Sandbox.markBuildUsed(buildId);
+  }
+
+  // A small picture of the whole sandbox from a fixed spot, for the build lists.
+  const thumbCamera = new THREE.PerspectiveCamera(40, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 40);
+  thumbCamera.position.set(0, 1.5, 2.0);
+  thumbCamera.lookAt(0, SANDBOX.sandY, -0.05);
+
+  function thumbnail() {
+    try {
+      const size = renderer.getSize(new THREE.Vector2());
+      renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
+      renderer.render(world.scene, thumbCamera);
+      const shot = document.createElement("canvas");
+      shot.width = THUMB_WIDTH;
+      shot.height = THUMB_HEIGHT;
+      shot.getContext("2d").drawImage(canvas, 0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+      renderer.setSize(size.x, size.y, false);
+      renderer.render(world.scene, camera);
+      return shot.toDataURL("image/jpeg", 0.78);
+    } catch (err) {
+      resize();
+      return null;
+    }
   }
 
   function saveCastle() {
     if (!window.Sandbox || !window.Sandbox.saveBuild) return;
-    const saved = window.Sandbox.saveBuild(buildId, tools.exportPieces());
+    const saved = window.Sandbox.saveBuild(buildId, tools.exportPieces(), thumbnail());
     buildId = saved.id;
-    if (window.Sandbox) window.Sandbox.buildChoice = { mode: "open", id: buildId };
+    window.Sandbox.buildChoice = { mode: "open", id: buildId };
+    if (window.Sandbox.markBuildUsed) window.Sandbox.markBuildUsed(buildId);
   }
 
   loadCastle();

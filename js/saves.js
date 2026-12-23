@@ -61,7 +61,8 @@
     return null;
   };
 
-  Sandbox.saveBuild = function (id, pieces) {
+  // thumb: a small JPEG data URL of the castle, or null to keep the old one.
+  Sandbox.saveBuild = function (id, pieces, thumb) {
     var store = readStore();
     var build = null;
     for (var i = 0; i < store.builds.length; i++) {
@@ -79,13 +80,47 @@
       build.pieces = pieces || [];
       build.updated = Date.now();
     }
-    writeStore(store);
+    if (thumb) build.thumb = thumb;
+    try {
+      writeStore(store);
+    } catch (err) {
+      // Out of room: keep the castle and drop the pictures.
+      store.builds.forEach(function (b) { delete b.thumb; });
+      writeStore(store);
+    }
     return build;
+  };
+
+  // The build last opened in build mode or played in battle.
+  var lastKey = "sandbox-battle.lastBuild";
+  Sandbox.markBuildUsed = function (id) {
+    try {
+      if (id) localStorage.setItem(lastKey, id);
+    } catch (err) {
+      // Storage can be blocked; the menu falls back to the newest save.
+    }
+  };
+
+  Sandbox.lastBuildId = function () {
+    try {
+      return localStorage.getItem(lastKey);
+    } catch (err) {
+      return null;
+    }
+  };
+
+  // A build's picture in a list, or a plain sand tile if it was saved before pictures.
+  Sandbox.showThumb = function (node, thumb) {
+    if (!node) return;
+    if (typeof thumb === "string" && thumb.indexOf("data:image/") === 0) {
+      node.style.backgroundImage = "url(\"" + thumb + "\")";
+    }
   };
 
   Sandbox.openBuildFlow = function () {
     if (Sandbox.listBuilds().length) {
-      Sandbox.go("builds");
+      Sandbox.menuPane = "build";
+      Sandbox.go("menu");
       return;
     }
     Sandbox.buildChoice = { mode: "new" };

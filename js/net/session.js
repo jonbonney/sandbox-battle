@@ -1,4 +1,5 @@
-import { openRoom, makeCode } from "./room.js?v=mp13";
+import { openRoom, makeCode } from "./room.js?v=mp31";
+import { loadLook, cleanLook } from "../look.js?v=look1";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
 export const NET_VERSION = "mp2";
@@ -11,6 +12,7 @@ const JOIN_TIMEOUT = 20000;
 //   "players" (list)          roster changed
 //   "start" (castle)          the match began (or was already running)
 //   "pose" (peerId, pose)     a teammate moved
+//   "act" (peerId, act)       a teammate fired, swung or set off a blast
 //   "joined" (peerId)         host only: a guest was let in
 //   "blocked"                 host only: someone found the room but couldn't connect
 //   "closed" (reason)         the session ended: "host-left", "not-found",
@@ -28,6 +30,7 @@ export async function joinGame(code, options) {
 
 function createSession(room, code, isHost, options) {
   const name = (options && options.name) || "Soldier";
+  const look = cleanLook((options && options.look) || loadLook());
   const listeners = Object.create(null);
   const players = new Map();
   let hostId = isHost ? room.selfId : null;
@@ -54,7 +57,7 @@ function createSession(room, code, isHost, options) {
   }
 
   if (isHost) {
-    players.set(room.selfId, { id: room.selfId, name: name, slot: 0, color: PLAYER_COLORS[0], host: true });
+    players.set(room.selfId, { id: room.selfId, name: name, slot: 0, color: PLAYER_COLORS[0], look: look, host: true });
 
     room.on("hello", function (data, peerId) {
       if (players.has(peerId)) return;
@@ -74,6 +77,7 @@ function createSession(room, code, isHost, options) {
         name: String(data.name || "Soldier").slice(0, 16),
         slot: slot,
         color: PLAYER_COLORS[slot],
+        look: data.look ? cleanLook(data.look) : null,
         host: false
       });
       room.send("welcome", { players: list(), started: started, castle: started ? castle : null }, peerId);
@@ -90,7 +94,7 @@ function createSession(room, code, isHost, options) {
   } else {
     // Say hello to everyone who shows up; only the host answers.
     room.onJoin(function (peerId) {
-      if (!hostId) room.send("hello", { name: name, version: NET_VERSION }, peerId);
+      if (!hostId) room.send("hello", { name: name, look: look, version: NET_VERSION }, peerId);
     });
     room.on("welcome", function (data, peerId) {
       if (hostId) return;
@@ -136,6 +140,9 @@ function createSession(room, code, isHost, options) {
   room.on("pose", function (data, peerId) {
     if (players.has(peerId) && Array.isArray(data)) emit("pose", peerId, data);
   });
+  room.on("act", function (data, peerId) {
+    if (players.has(peerId) && data) emit("act", peerId, data);
+  });
 
   // Match traffic. Guests only listen to the host; the host listens to its players.
   const handlers = Object.create(null);
@@ -168,6 +175,10 @@ function createSession(room, code, isHost, options) {
     // [x, y, z, yaw, pitch, crouch]
     sendPose: function (pose) {
       if (!closed) room.send("pose", pose);
+    },
+    // A shot, swing or blast, straight to everyone so they can draw it.
+    sendAct: function (act) {
+      if (!closed) room.send("act", act);
     },
     hostId: function () { return hostId; },
     // A match message to everyone, or to one peer. Guests send theirs to the host.

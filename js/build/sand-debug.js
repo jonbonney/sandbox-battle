@@ -1,4 +1,4 @@
-import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp12";
+import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp31";
 
 // A debug panel for dialing in the sand, toggled with the ` key.
 const SLIDERS = [

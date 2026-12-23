@@ -52,36 +52,42 @@ export function createSounds() {
 
   return {
     unlock: ready,
-    shot: play(function (t) {
-      burst(t, 0.09, "bandpass", 1500 + Math.random() * 300, 0.32);
-      tone(t, 0.08, "sine", 170, 55, 0.28);
+    shot: play(function (t, volume) {
+      const v = volume === undefined ? 1 : volume;
+      burst(t, 0.09, "bandpass", 1500 + Math.random() * 300, 0.32 * v);
+      tone(t, 0.08, "sine", 170, 55, 0.28 * v);
     }),
-    shotgun: play(function (t) {
-      burst(t, 0.28, "lowpass", 2600, 0.5, 400);
-      tone(t, 0.18, "sine", 120, 40, 0.45);
+    shotgun: play(function (t, volume) {
+      const v = volume === undefined ? 1 : volume;
+      burst(t, 0.28, "lowpass", 2600, 0.5 * v, 400);
+      tone(t, 0.18, "sine", 120, 40, 0.45 * v);
     }),
     pump: play(function (t, delay) {
       burst(t + delay, 0.05, "bandpass", 1300, 0.2);
       burst(t + delay + 0.16, 0.06, "bandpass", 900, 0.24);
     }),
-    launch: play(function (t) {
-      burst(t, 0.5, "bandpass", 500, 0.32, 2400);
-      tone(t, 0.12, "sine", 90, 50, 0.3);
+    launch: play(function (t, volume) {
+      const v = volume === undefined ? 1 : volume;
+      burst(t, 0.5, "bandpass", 500, 0.32 * v, 2400);
+      tone(t, 0.12, "sine", 90, 50, 0.3 * v);
     }),
     explode: play(function (t, volume) {
       burst(t, 0.9, "lowpass", 1400, 0.7 * volume, 90);
       tone(t, 0.5, "sine", 80, 28, 0.6 * volume);
     }),
-    ray: play(function (t) {
-      tone(t, 0.16, "sawtooth", 1500, 260, 0.12);
-      tone(t, 0.16, "square", 2200, 500, 0.05);
+    ray: play(function (t, volume) {
+      const v = volume === undefined ? 1 : volume;
+      tone(t, 0.16, "sawtooth", 1500, 260, 0.12 * v);
+      tone(t, 0.16, "square", 2200, 500, 0.05 * v);
     }),
-    swing: play(function (t) {
-      burst(t, 0.18, "bandpass", 500, 0.22, 1600);
+    swing: play(function (t, volume) {
+      const v = volume === undefined ? 1 : volume;
+      burst(t, 0.18, "bandpass", 500, 0.22 * v, 1600);
     }),
-    thunk: play(function (t) {
-      tone(t, 0.1, "triangle", 260, 110, 0.4);
-      burst(t, 0.06, "lowpass", 900, 0.3);
+    thunk: play(function (t, volume) {
+      const v = volume === undefined ? 1 : volume;
+      tone(t, 0.1, "triangle", 260, 110, 0.4 * v);
+      burst(t, 0.06, "lowpass", 900, 0.3 * v);
     }),
     click: play(function (t) {
       burst(t, 0.03, "highpass", 3200, 0.16);

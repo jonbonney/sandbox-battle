@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp12";
-import "./sand-debug.js?v=mp12";
+import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp31";
+import "./sand-debug.js?v=mp31";
 import { addSandDetails } from "./sand-details.js";
-import { addYardGrass } from "./grass.js?v=mp12";
-import { addPlayfort } from "./playfort.js?v=mp12";
-import { addPicketFence } from "./picket-fence.js?v=mp12";
-import { addHouse, HOUSE } from "./house.js?v=mp12";
+import { addYardGrass } from "./grass.js?v=mp31";
+import { addPlayfort } from "./playfort.js?v=mp31";
+import { addPicketFence } from "./picket-fence.js?v=mp31";
+import { addHouse, HOUSE } from "./house.js?v=mp31";
 
 export const SANDBOX = {
   width: 2.4,
@@ -200,13 +200,18 @@ function addWall(group, material, width, depth, x, z) {
   group.add(mesh);
 }
 
+const FENCE_X = 7.5;
+const FENCE_BACK = -5.5;
+const FENCE_END = HOUSE.wallZ + 1.1;
+
 export function sandHeight(x, z) {
   const drift = Math.sin(x * 6.2) * Math.cos(z * 5.4);
   const ripple = Math.sin(x * 21 + z * 10 + 2 * drift);
   return drift * 0.003 + ripple * 0.0015;
 }
 
-export function createSandboxWorld(renderer) {
+// options.fullYard: grow grass all the way out to the fence (heavier to draw).
+export function createSandboxWorld(renderer, options) {
   const scene = new THREE.Scene();
   scene.background = skyTexture();
   scene.fog = new THREE.Fog("#d7eef4", 10, 28);
@@ -310,16 +315,16 @@ export function createSandboxWorld(renderer) {
     HOUSE.patio,
     { x0: HOUSE.wing.x0 - 0.05, x1: HOUSE.wing.x1 + 0.05, z0: HOUSE.wallZ - HOUSE.wing.depth - HOUSE.bay.projection - 0.05, z1: HOUSE.wallZ },
     { x0: -HOUSE.halfWidth - 0.05, x1: HOUSE.halfWidth + 0.05, z0: HOUSE.wallZ - 0.05, z1: HOUSE.wallZ + HOUSE.depth }
-  ]);
+  ], options && options.fullYard ? { x0: -FENCE_X + 0.08, x1: FENCE_X - 0.08, z0: FENCE_BACK + 0.08, z1: FENCE_END - 0.08 } : null);
   const playfort = addPlayfort(scene, { x: 0.4, z: -2.65 });
   const house = addHouse(scene);
-  const fenceEnd = HOUSE.wallZ + 1.1;
+  const fenceEnd = FENCE_END;
   const fence = addPicketFence(scene, [
     [-HOUSE.halfWidth, fenceEnd],
-    [-7.5, fenceEnd],
-    [-7.5, -5.5],
-    [7.5, -5.5],
-    [7.5, fenceEnd],
+    [-FENCE_X, fenceEnd],
+    [-FENCE_X, FENCE_BACK],
+    [FENCE_X, FENCE_BACK],
+    [FENCE_X, fenceEnd],
     [HOUSE.halfWidth, fenceEnd]
   ], [0, 0]);
 

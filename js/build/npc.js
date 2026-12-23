@@ -1,16 +1,21 @@
 import * as THREE from "three";
 
-export function createNpcModel(height) {
-  // Build a little toy explorer in 100 units, from the soles to the cap button.
-  // Each part is an ellipsoid so the entire figure can share one draw call.
-  const skin = "#ffba85";
-  const hair = "#542f28";
-  const shirt = "#18a89f";
-  const cap = "#ef4933";
-  const navy = "#254567";
+export const NPC_SHIRT = "#18a89f";
+
+// A little toy explorer in 100 units, from the soles to the cap button, as
+// ellipsoids: [color, x, y, z, radiusX, radiusY, radiusZ, tilt]. Faces +z.
+// A look ({ shirt, pants, cap, pack, skin, hair }) recolors the parts it names.
+export function npcParts(look) {
+  look = look || {};
+  const skin = look.skin || "#ffba85";
+  const hair = look.hair || "#542f28";
+  const shirt = look.shirt || NPC_SHIRT;
+  const cap = look.cap || "#ef4933";
+  const navy = look.pants || "#254567";
+  const eyes = "#542f28";
   const parts = [
     // Color, center, radii, optional tilt.
-    ["#efa32b", 0, 44, -12, 15, 17, 8],
+    [look.pack || "#efa32b", 0, 44, -12, 15, 17, 8],
     [navy, 0, 31, 0, 15, 8, 11],
     [shirt, 0, 46, 0, 17, 19, 13],
     ["#ffd15a", 0, 59, 0, 14, 4, 13],
@@ -19,7 +24,7 @@ export function createNpcModel(height) {
     [cap, 0, 85, -1, 23, 14, 21],
     [cap, 0, 86, 16, 22, 2.5, 14],
     ["#ffbb44", 0, 98, -1, 3, 2, 3],
-    [hair, 0, 68, 18.8, 2.5, 1, 1]
+    [eyes, 0, 68, 18.8, 2.5, 1, 1]
   ];
   for (const side of [-1, 1]) {
     parts.push(
@@ -29,11 +34,16 @@ export function createNpcModel(height) {
       [skin, side * 21, 36, 1, 5, 10, 5, side * 0.2],
       [shirt, side * 17, 49, 0, 7, 10, 8, side * 0.4],
       [skin, side * 20, 73, 0, 3.5, 5, 4],
-      [hair, side * 8, 75, 18.5, 2, 3, 1.5],
+      [eyes, side * 8, 75, 18.5, 2, 3, 1.5],
       ["#fff8ed", side * 8 - 0.5, 76, 19.8, 0.6, 0.7, 0.5]
     );
   }
+  return parts;
+}
 
+export function createNpcModel(height) {
+  // Each part is an ellipsoid so the entire figure can share one draw call.
+  const parts = npcParts();
   const geometry = new THREE.SphereGeometry(1, 16, 12);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.68 });
   const previewMaterial = material.clone();

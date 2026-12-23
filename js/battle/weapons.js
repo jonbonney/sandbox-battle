@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=mp12";
-import { createSounds } from "./sounds.js?v=mp12";
+import { SANDBOX } from "../build/sandbox.js?v=mp31";
+import { createSounds } from "./sounds.js?v=mp31";
 import { createViewModels } from "./viewmodels.js?v=arsenal4";
-import { createEffects } from "./effects.js?v=mp12";
+import { createEffects } from "./effects.js?v=mp31";
 
 const RANGE = 14;
 const SWITCH_TIME = 0.32;
@@ -27,6 +27,10 @@ function easeOut(t) {
   return 1 - (1 - t) * (1 - t);
 }
 
+function round(v) {
+  return Math.round(v * 10000) / 10000;
+}
+
 // Bat swing keyframes: where the bat's tip points in view space, plus the hands' offset.
 // Raise over the right shoulder, chop down to a dead stop in front of the chest,
 // rebound a little off the impact, then lift back to rest. No follow-through.
@@ -45,12 +49,13 @@ const SWING_KEYS = [
 const BAT_WHOOSH_AT = BAT_SWING * 0.3;
 const BAT_HIT_AT = BAT_SWING * 0.42;
 
+// dig: radius of packed sand each hit knocks out (the rocket blows a full crater instead).
 export const WEAPONS = [
-  { id: "mg", name: "Machine gun", magSize: 30, reserve: 90, interval: 0.095, reload: 1.7, auto: true, spread: 0.006, kick: 0.0055 },
-  { id: "shotgun", name: "Shotgun", magSize: 6, reserve: 24, interval: 0.8, reload: 2.2, spread: 0.07, pellets: 9, kick: 0.03 },
+  { id: "mg", name: "Machine gun", magSize: 30, reserve: 90, interval: 0.095, reload: 1.7, auto: true, spread: 0.006, kick: 0.0055, dig: 0.007 },
+  { id: "shotgun", name: "Shotgun", magSize: 6, reserve: 24, interval: 0.8, reload: 2.2, spread: 0.07, pellets: 9, kick: 0.03, dig: 0.0055 },
   { id: "rocket", name: "Rocket launcher", magSize: 1, reserve: 6, interval: 0.6, reload: 2.4, kick: 0.02 },
-  { id: "ray", name: "Ray gun", magSize: 20, reserve: Infinity, interval: 0.2, reload: 1.4, auto: true, spread: 0.002, kick: 0.003 },
-  { id: "bat", name: "Bat", melee: true, interval: 0.7 }
+  { id: "ray", name: "Ray gun", magSize: 20, reserve: Infinity, interval: 0.2, reload: 1.4, auto: true, spread: 0.002, kick: 0.003, dig: 0.008 },
+  { id: "bat", name: "Bat", melee: true, interval: 0.7, dig: 0.011 }
 ];
 
 export function createArsenal(options) {
@@ -64,6 +69,17 @@ export function createArsenal(options) {
   // Blows a hole at a rocket impact; returns true if it cut into packed sand.
   const carve = options.carve || function () { return false; };
   const craterRadius = options.craterRadius || 0;
+  // Knocks a small hole where a shot or swing hits; returns true if it cut into packed sand.
+  const digSand = options.dig || function () { return false; };
+
+  function dig(point, radius) {
+    if (!digSand(point, radius)) return false;
+    effects.clearMarks(point, radius * 1.3);
+    return true;
+  }
+  // Each shot or swing, and each blast that didn't dig a crater, for teammates to see.
+  const onShot = options.onShot || function () {};
+  const onBoom = options.onBoom || function () {};
 
   const view = createViewModels();
   const effects = createEffects(scene);
@@ -186,17 +202,23 @@ export function createArsenal(options) {
     return aim.normalize();
   }
 
+  // Where a shot ended, as [x, y, z, what]: 0 nothing, 1 the world, 2 a bug.
+  function shotEnd(point, what) {
+    return [round(point.x), round(point.y), round(point.z), what];
+  }
+
   function bullet(spread, puffCount, markSize, power) {
     const dir = spreadDir(spread);
     const hit = cast(camera.position, dir, RANGE);
-    if (!hit) return;
+    if (!hit) return shotEnd(target.copy(camera.position).addScaledVector(dir, RANGE), 0);
     if (hit.insect) {
       hitBug(hit, dir, power, puffCount);
-      return;
+      return shotEnd(hit.point, 2);
     }
     const n = hitNormal(hit, dir);
-    effects.mark(hit.point, n, markSize);
+    if (!dig(hit.point, weapon().dig)) effects.mark(hit.point, n, markSize);
     effects.impact(hit.point, n, surfaceColor(hit.point), puffCount);
+    return shotEnd(hit.point, 1);
   }
 
   // The muzzle sits low and right, so aim projectiles at whatever the crosshair is on.
@@ -222,11 +244,13 @@ export function createArsenal(options) {
     scene.add(mesh);
     rockets.push({ mesh: mesh, dir: dir, life: ROCKET_LIFE, smoke: 0 });
     sounds.launch();
+    return shotEnd(target, 0);
   }
 
   function explode(point, n, onBug) {
     const holed = carve(point);
     blastEffects(point, n, holed);
+    if (!holed) onBoom(point, n);
     if (!holed && !onBug) effects.mark(point, n, 7);
     if (enemies) enemies.blast(point, 0.09, 9);
   }
@@ -244,11 +268,19 @@ export function createArsenal(options) {
     }
   }
 
+  // A chunk of sand that lost its support crumbling away.
+  function crumble(point, cells) {
+    const puffs = Math.min(40, 6 + Math.round(cells / 30));
+    effects.impact(point, up, sandColor, puffs, 0.6 + Math.min(1, cells / 800));
+    sounds.thunk(loudness(point) * 0.6);
+  }
+
   function updateRockets(dt) {
     for (let i = rockets.length - 1; i >= 0; i--) {
       const r = rockets[i];
       const step = ROCKET_SPEED * dt;
-      const hit = cast(r.mesh.position, r.dir, step);
+      // A teammate's rocket just flies to where theirs hit; their blast arrives separately.
+      const hit = r.ghost ? null : cast(r.mesh.position, r.dir, step);
       r.life -= dt;
       if (hit || r.life <= 0) {
         if (hit) explode(hit.point.clone(), hitNormal(hit, r.dir).clone(), !!hit.insect);
@@ -272,10 +304,11 @@ export function createArsenal(options) {
       hitBug(hit, aim, 2, 8, 0, true);
     } else if (hit) {
       const n = hitNormal(hit, aim);
-      effects.mark(hit.point, n, 0.9);
+      if (!dig(hit.point, weapon().dig)) effects.mark(hit.point, n, 0.9);
       effects.impact(hit.point, n, rayColor, 6, 0.7);
     }
     sounds.ray();
+    return shotEnd(target, hit ? (hit.insect ? 2 : 1) : 0);
   }
 
   function swingHitCheck() {
@@ -289,6 +322,7 @@ export function createArsenal(options) {
       if (hit.insect) {
         hitBug(hit, dir, 4, 14, 1.2);
       } else {
+        dig(hit.point, weapon().dig);
         effects.impact(hit.point, n, surfaceColor(hit.point), 12, 1.2);
       }
       sounds.thunk();
@@ -304,28 +338,71 @@ export function createArsenal(options) {
       swingTime = 0;
       swingHit = false;
       swingWhoosh = false;
+      onShot({ w: current, e: [] });
       return;
     }
     ammo[current].mag -= 1;
     recoil = Math.min(1, recoil + (w.id === "mg" ? 0.55 : 1));
     flashTime = w.id === "ray" ? 0.07 : 0.05;
     player.kick(w.kick + Math.random() * w.kick * 0.5, (Math.random() - 0.5) * w.kick * 0.7);
+    const ends = [];
     if (w.id === "mg") {
       sounds.shot();
-      bullet(w.spread * (1 + recoil), 9, 1, 1);
+      ends.push(bullet(w.spread * (1 + recoil), 9, 1, 1));
     } else if (w.id === "shotgun") {
       sounds.shotgun();
-      for (let i = 0; i < w.pellets; i++) bullet(w.spread, 4, 0.8, 1);
+      for (let i = 0; i < w.pellets; i++) ends.push(bullet(w.spread, 4, 0.8, 1));
       if (ammo[current].mag > 0) {
         pumpTime = 0.55;
         sounds.pump(0.3);
       }
     } else if (w.id === "rocket") {
-      fireRocket();
+      ends.push(fireRocket());
     } else if (w.id === "ray") {
-      fireRay();
+      ends.push(fireRay());
     }
+    onShot({ w: current, e: ends });
     report();
+  }
+
+  // How loud something at this point is for us.
+  function loudness(point) {
+    return Math.max(0.12, Math.min(1, 0.3 / (point.distanceTo(camera.position) + 0.1)));
+  }
+
+  // A teammate's shot or swing, drawn from their muzzle: tracers, beams, rockets and
+  // puffs where it landed, with no damage (whoever fired already dealt it).
+  function remoteShot(shot, from) {
+    const w = WEAPONS[shot.w];
+    if (!w || !from) return;
+    const volume = loudness(from);
+    if (w.melee) {
+      sounds.swing(volume);
+      return;
+    }
+    (shot.e || []).forEach(function (e) {
+      const end = new THREE.Vector3(e[0], e[1], e[2]);
+      const dir = end.clone().sub(from).normalize();
+      if (w.id === "rocket") {
+        const mesh = new THREE.Group();
+        mesh.add(new THREE.Mesh(rocketBody, rocketPaint), new THREE.Mesh(rocketNose, rocketTip));
+        mesh.position.copy(from);
+        mesh.quaternion.setFromUnitVectors(up, dir);
+        scene.add(mesh);
+        rockets.push({ mesh: mesh, dir: dir, life: from.distanceTo(end) / ROCKET_SPEED, smoke: 0, ghost: true });
+        return;
+      }
+      if (w.id === "ray") effects.beam(from, end);
+      else effects.tracer(from, end);
+      if (!e[3]) return;
+      const n = normal.copy(dir).negate();
+      const color = e[3] === 2 ? bugColor : w.id === "ray" ? rayColor : surfaceColor(end);
+      effects.impact(end, n, color, w.id === "shotgun" ? 4 : 8, 0.7);
+    });
+    if (w.id === "mg") sounds.shot(volume);
+    else if (w.id === "shotgun") sounds.shotgun(volume);
+    else if (w.id === "rocket") sounds.launch(volume);
+    else if (w.id === "ray") sounds.ray(volume);
   }
 
   function reload() {
@@ -579,5 +656,8 @@ export function createArsenal(options) {
   report();
   onSelect(current);
 
-  return { update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill, blastEffects: blastEffects };
+  return {
+    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill,
+    blastEffects: blastEffects, remoteShot: remoteShot, crumble: crumble
+  };
 }

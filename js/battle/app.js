@@ -1,15 +1,15 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp12";
-import { createSandTools } from "../build/bucket.js?v=mp12";
-import { createTerrain } from "./terrain.js?v=mp12";
-import { createPlayer } from "./player.js?v=mp12";
-import { createArsenal } from "./weapons.js?v=mp12";
-import { createSounds } from "./sounds.js?v=mp12";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp12";
-import { createWaves } from "./waves.js?v=mp12";
-import { createCarver } from "./carve.js?v=mp12";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp12";
-import { createRemotePlayers } from "./remote-players.js?v=mp12";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp31";
+import { createSandTools } from "../build/bucket.js?v=mp31";
+import { createTerrain } from "./terrain.js?v=mp31";
+import { createPlayer } from "./player.js?v=mp31";
+import { createArsenal } from "./weapons.js?v=mp31";
+import { createSounds } from "./sounds.js?v=mp31";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp31";
+import { createWaves } from "./waves.js?v=mp31";
+import { createCarver } from "./carve.js?v=mp31";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp31";
+import { createRemotePlayers } from "./remote-players.js?v=look1";
 
 const MAX_HEALTH = 100;
 const WAVE_HEAL = 35;
@@ -117,6 +117,7 @@ export function startBattle(root, hud, options) {
     refreshSandContact: world.refreshSandContact
   });
   pieces.importPieces(castle.pieces);
+  if (castle.id && window.Sandbox && window.Sandbox.markBuildUsed) window.Sandbox.markBuildUsed(castle.id);
   if (hud.setCastle) hud.setCastle(castle.name, castle.id);
 
   // The loaded pieces, which have any details older saves lack (like bridge ladder feet).
@@ -236,8 +237,13 @@ export function startBattle(root, hud, options) {
     }
   });
 
-  // Every crater so far, so a teammate who joins late digs the same holes.
+  // Every crater so far, so a teammate who joins late digs the same holes:
+  // [x, y, z] for a rocket, [x, y, z, radius] for a smaller weapon's dig.
   const blasts = [];
+  // This frame's digs, sent to teammates in one message.
+  let digs = [];
+  // The weapon slot in hand, for teammates to see.
+  let weapon = 0;
 
   const gun = createArsenal({
     camera: camera,
@@ -256,9 +262,27 @@ export function startBattle(root, hud, options) {
       }
       return carver.carve(point, CRATER_RADIUS);
     },
+    dig: function (point, radius) {
+      if (!carver.carve(point, radius)) return false;
+      if (net) {
+        const at = fromVec(point).concat(radius);
+        digs.push(at);
+        if (sim) blasts.push(at);
+      }
+      return true;
+    },
     craterRadius: CRATER_RADIUS,
+    onShot: function (shot) {
+      if (net) net.sendAct({ s: shot });
+    },
+    onBoom: function (point, n) {
+      if (net) net.sendAct({ b: [fromVec(point), fromVec(n)] });
+    },
     onAmmo: hud.setAmmo,
-    onSelect: hud.setWeapon
+    onSelect: function (index) {
+      weapon = index;
+      hud.setWeapon(index);
+    }
   });
 
   function waveCleared(wave) {
@@ -329,6 +353,18 @@ export function startBattle(root, hud, options) {
     teammates.setRoster(net.players(), net.selfId);
     netOff.push(net.on("players", function (list) { teammates.setRoster(list, net.selfId); }));
     netOff.push(net.on("pose", teammates.setPose));
+    // What teammates' weapons are doing, just for show: the damage is dealt by whoever fired.
+    netOff.push(net.on("act", function (peerId, act) {
+      if (act.s) gun.remoteShot(act.s, teammates.fired(peerId, act.s));
+      if (Array.isArray(act.b)) gun.blastEffects(toVec(act.b[0]), toVec(act.b[1]), false);
+      if (Array.isArray(act.d)) {
+        act.d.forEach(function (at) {
+          if (!Array.isArray(at) || !(at[3] > 0)) return;
+          carver.carve(toVec(at), Math.min(at[3], CRATER_RADIUS));
+          if (sim) blasts.push(at);
+        });
+      }
+    }));
     if (sim) {
       if (hud.setStatus) hud.setStatus("Co-op · plant the flag to start");
       on("join", function (data, peerId) {
@@ -358,7 +394,7 @@ export function startBattle(root, hud, options) {
     } else {
       if (hud.setStatus) hud.setStatus("Host is planting the flag…");
       on("sync", function (d) {
-        d.blasts.forEach(function (at) { carver.carve(toVec(at), CRATER_RADIUS); });
+        d.blasts.forEach(function (at) { carver.carve(toVec(at), at[3] || CRATER_RADIUS); });
         if (d.flag) standFlag(d.flag);
         kills = d.kills;
         hud.setKills(kills);
@@ -408,7 +444,12 @@ export function startBattle(root, hud, options) {
     if (poseTimer > 0) return;
     poseTimer = POSE_RATE;
     const p = player.position;
-    net.sendPose([round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x), player.state().crouching ? 1 : 0, down ? 1 : 0]);
+    const state = player.state();
+    net.sendPose([
+      round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
+      state.crouching ? 1 : 0, down ? 1 : 0, weapon, state.running ? 1 : 0,
+      state.grounded || state.climbing ? 0 : 1, placing ? 1 : 0
+    ]);
   }
 
   function sendBugs(dt) {
@@ -553,6 +594,30 @@ export function startBattle(root, hud, options) {
   function tick() {
     if (!running) return;
     frame = requestAnimationFrame(tick);
+    step(true);
+  }
+
+  // Hidden tabs get no animation frames and main-thread timers drop to about
+  // once a second, which would freeze everyone in a co-op room. A worker's
+  // timer isn't throttled, so it keeps the game stepping (without drawing).
+  let backgroundTicker = null;
+  function onVisibility() {
+    if (document.hidden && net && running && !backgroundTicker) {
+      const source = "setInterval(function () { postMessage(0); }, 33);";
+      const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+      backgroundTicker = new Worker(url);
+      URL.revokeObjectURL(url);
+      backgroundTicker.onmessage = function () {
+        if (running && document.hidden) step(false);
+      };
+    } else if (!document.hidden && backgroundTicker) {
+      backgroundTicker.terminate();
+      backgroundTicker = null;
+    }
+  }
+  document.addEventListener("visibilitychange", onVisibility);
+
+  function step(draw) {
     try {
       const dt = Math.min(clock.getDelta(), 0.05);
       world.update(clock.elapsedTime);
@@ -581,6 +646,12 @@ export function startBattle(root, hud, options) {
       }
       flag.update(dt);
       gun.update(dt);
+      if (net && digs.length) {
+        net.sendAct({ d: digs });
+        digs = [];
+      }
+      carver.flush().forEach(function (chunk) { gun.crumble(chunk.point, chunk.count); });
+      if (!draw) return;
       renderer.clear();
       renderer.render(world.scene, camera);
       if (!placing) gun.render(renderer);
@@ -592,6 +663,7 @@ export function startBattle(root, hud, options) {
   }
 
   tick();
+  onVisibility();
 
   return {
     play: requestPlay,
@@ -599,6 +671,9 @@ export function startBattle(root, hud, options) {
     stop: function () {
       running = false;
       cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (backgroundTicker) backgroundTicker.terminate();
+      backgroundTicker = null;
       observer.disconnect();
       document.removeEventListener("pointerlockchange", onLockChange);
       document.removeEventListener("pointerlockerror", onLockError);

@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { SANDBOX, sandHeight } from "./sandbox.js?v=mp12";
-import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp12";
-import { createNpcModel } from "./npc.js?v=scale2";
-import { createHutModel, HUT } from "./hut.js?v=mp12";
-import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp12";
+import { SANDBOX, sandHeight } from "./sandbox.js?v=mp31";
+import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
+import { createNpcModel } from "./npc.js?v=rig1";
+import { createHutModel, HUT } from "./hut.js?v=mp31";
+import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp31";
 
 const TOWER_RADIUS = 0.138;
 const TOWER_H = 0.15;

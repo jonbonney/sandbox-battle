@@ -76,7 +76,7 @@
       var id = ++loadId;
       if (!Sandbox.buildChoice) {
         if (Sandbox.listBuilds && Sandbox.listBuilds().length) {
-          Sandbox.go("builds");
+          Sandbox.openBuildFlow();
           return;
         }
         Sandbox.buildChoice = { mode: "new" };
@@ -92,7 +92,7 @@
         menu.hidden = !open;
         if (status) status.hidden = true;
         if (root._build) root._build.setPaused(open);
-        if (open && resumeButton) resumeButton.focus();
+        if (open && resumeButton) resumeButton.focus({ focusVisible: false });
         else {
           var canvas = root.querySelector("canvas");
           if (canvas) canvas.focus();
@@ -131,7 +131,7 @@
         unbindMusic();
       };
 
-      import("../build/app.js?v=mp12").then(function (mod) {
+      import("../build/app.js?v=mp31").then(function (mod) {
         if (id !== loadId) return;
         root._build = mod.startBuild(root);
         if (menu && !menu.hidden) root._build.setPaused(true);
