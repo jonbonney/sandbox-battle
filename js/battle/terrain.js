@@ -1,7 +1,7 @@
-import { SANDBOX, sandHeight } from "../build/sandbox.js?v=mp3";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=mp3";
-import { houseHeight } from "../build/house.js?v=mp3";
-import { bridgeSpan, bridgeDeck, bridgeSupports } from "../build/bridge.js?v=mp3";
+import { SANDBOX, sandHeight } from "../build/sandbox.js?v=mp10";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=mp10";
+import { houseHeight } from "../build/house.js?v=mp10";
+import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=mp10";
 
 export const YARD_LIMIT = 6;
 
@@ -13,6 +13,9 @@ const STEP_UP = 0.006;
 // Room under the bridge deck a soldier needs to walk beneath it.
 const BRIDGE_CLEARANCE = 0.046;
 const BRIDGE_PILLAR_RADIUS = 0.006;
+// How far past the rungs a bridge ladder is solid: a face to climb, and a
+// step with no gap back onto the deck once you're up.
+const LADDER_DEPTH = 0.004;
 // Ground height under any point, matching the meshes the build tools draw.
 export function createTerrain(pieces) {
   const base = SANDBOX.sandY - P.sandInset;
@@ -50,7 +53,8 @@ export function createTerrain(pieces) {
     if (piece.type === "bridge") {
       shape.span = bridgeSpan(piece);
       shape.supports = bridgeSupports(shape.span);
-      shape.reach = Math.hypot(shape.reach, shape.span.length / 2);
+      shape.ladders = bridgeLadders(shape.span);
+      shape.reach = Math.hypot(shape.reach, shape.span.length / 2 + P.bridge.ladderOut + LADDER_DEPTH);
     }
     shapes.push(shape);
   });
@@ -83,7 +87,15 @@ export function createTerrain(pieces) {
   function bridgeHeight(lx, lz, from, s) {
     const b = P.bridge;
     const ax = Math.abs(lx);
-    if (ax > b.width / 2 + 0.004 || Math.abs(lz) > s.span.length / 2) return -Infinity;
+    const half = s.span.length / 2;
+    if (ax <= b.ladderWidth / 2 + 0.002) {
+      for (let i = 0; i < s.ladders.length; i++) {
+        const ladder = s.ladders[i];
+        const past = (lz - ladder.z) * ladder.out;
+        if (lz * ladder.out >= half && past <= LADDER_DEPTH) return SANDBOX.sandY + ladder.top;
+      }
+    }
+    if (ax > b.width / 2 + 0.004 || Math.abs(lz) > half) return -Infinity;
     const lift = bridgeDeck(s.span, lz);
     const deck = SANDBOX.sandY + lift;
     const rail = deck + b.rail;
@@ -157,15 +169,36 @@ export function createTerrain(pieces) {
   function headroom(x, z, y0, y1) {
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
-      if (!s.grid) continue;
+      if (!s.grid && s.type !== "bridge" && s.type !== "hut") continue;
       const dx = x - s.x;
       const dz = z - s.z;
       if (dx * dx + dz * dz > s.reach * s.reach) continue;
       const lx = dx * s.cos - dz * s.sin;
       const lz = dx * s.sin + dz * s.cos;
-      if (s.grid.solid(lx, lz, y0 - s.grid.baseY, y1 - s.grid.baseY)) return false;
+      if (s.grid) {
+        if (s.grid.solid(lx, lz, y0 - s.grid.baseY, y1 - s.grid.baseY)) return false;
+        continue;
+      }
+      const ceiling = s.type === "bridge" ? bridgeUnderside(lx, lz, s) : hutCeiling(lx, lz, s.lift);
+      if (ceiling > y0 && ceiling < y1) return false;
     }
     return true;
+  }
+
+  // The bottom of a bridge deck over a point, or -Infinity off the deck.
+  function bridgeUnderside(lx, lz, s) {
+    if (Math.abs(lx) > P.bridge.width / 2 || Math.abs(lz) > s.span.length / 2) return -Infinity;
+    return SANDBOX.sandY + bridgeDeck(s.span, lz) - P.bridge.thickness;
+  }
+
+  // What's overhead inside a hut: the roof boards, and the lintel over the door.
+  function hutCeiling(lx, lz, lift) {
+    const ax = Math.abs(lx);
+    const az = Math.abs(lz);
+    if (ax > hutEave || az > hutEave) return -Infinity;
+    const floor = SANDBOX.sandY + lift;
+    if (lz > hutHalf - HUT_WALL_BAND && lz <= hutHalf && ax < P.hut.door / 2) return floor + P.hut.doorHeight;
+    return floor + P.hut.wall + P.hut.rise * (1 - az / hutHalf);
   }
 
   // Switches a piece from its stamped shape to a carved voxel grid.

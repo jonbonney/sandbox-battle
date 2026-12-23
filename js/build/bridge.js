@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp3";
+import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp10";
 
 // A footbridge spanning local z from -length/2 to +length/2. `y0` and `y1` are
 // the deck top above the sand at each end, so one bridge can link a hill to a
@@ -18,6 +18,11 @@ export const BRIDGE = {
   span: 0.22,
   // Decks lower than this sit on the sand without pillars.
   pillarClearance: 0.03,
+  // A ladder stands just past each end that's this far above the ground below it.
+  ladderMin: 0.025,
+  ladderOut: 0.006,
+  ladderWidth: 0.026,
+  rungGap: 0.011,
   // Old fixed bridges, for saves made before spans.
   legacyLength: 0.26
 };
@@ -28,17 +33,39 @@ const DARK = "#ca854b";
 const PILLAR = "#b9773f";
 
 // Reads a span from a saved piece, upgrading the old single-height bridges.
+// `foot0` / `foot1` are the ground height above the sand just past each end,
+// where the ladders stand; bridges saved before ladders don't have them yet.
 export function bridgeSpan(piece) {
   const p = piece || {};
+  let span;
   if (Number.isFinite(p.length) && Number.isFinite(p.y0) && Number.isFinite(p.y1)) {
-    return {
+    span = {
       length: Math.max(BRIDGE.minLength, Math.min(BRIDGE.maxLength, p.length)),
       y0: Math.max(0, p.y0),
       y1: Math.max(0, p.y1)
     };
+  } else {
+    const top = (Number.isFinite(p.height) ? p.height : 0.088) + BRIDGE.thickness;
+    span = { length: BRIDGE.legacyLength, y0: top, y1: top };
   }
-  const top = (Number.isFinite(p.height) ? p.height : 0.088) + BRIDGE.thickness;
-  return { length: BRIDGE.legacyLength, y0: top, y1: top };
+  if (Number.isFinite(p.foot0) && Number.isFinite(p.foot1)) {
+    span.foot0 = Math.max(0, p.foot0);
+    span.foot1 = Math.max(0, p.foot1);
+  }
+  return span;
+}
+
+// The ladders at the ends: local z of the rungs' plane, which way is outward,
+// the deck height they reach and the ground they stand on (above the sand).
+export function bridgeLadders(span) {
+  if (!Number.isFinite(span.foot0)) return [];
+  const list = [];
+  const half = span.length / 2;
+  [[-1, span.y0, span.foot0], [1, span.y1, span.foot1]].forEach(function (end) {
+    if (end[1] - end[2] < BRIDGE.ladderMin) return;
+    list.push({ z: end[0] * (half + BRIDGE.ladderOut), out: end[0], top: end[1], foot: end[2] });
+  });
+  return list;
 }
 
 function bridgeRise(length) {
@@ -136,6 +163,22 @@ export function createBridgeModel(inset) {
         const x = side * (BRIDGE.width / 2 + 0.0015);
         addStick(x, top / 2, z, up, across, top, 1, PILLAR);
         addStick(x, top / 2, z, up, along, top, 0.9, PILLAR);
+      }
+    });
+
+    // Ladders: two uprights from the ground to the handrail, rungs up to the deck.
+    bridgeLadders(span).forEach(function (ladder) {
+      const bottom = inset + ladder.foot - 0.004;
+      const top = inset + ladder.top + BRIDGE.rail;
+      const x = BRIDGE.ladderWidth / 2;
+      for (let side = -1; side <= 1; side += 2) {
+        addStick(side * x, (bottom + top) / 2, ladder.z, up, along, top - bottom, 0.8, PILLAR);
+      }
+      const deckTop = inset + ladder.top;
+      const rungs = Math.max(1, Math.floor((deckTop - bottom - 0.006) / BRIDGE.rungGap));
+      for (let i = 1; i <= rungs; i++) {
+        const y = deckTop - (i - 1) * BRIDGE.rungGap - BRIDGE.thickness;
+        addStick(0, y, ladder.z, across, along, BRIDGE.ladderWidth + 0.004, 0.55, TINTS[i % TINTS.length]);
       }
     });
 

@@ -214,7 +214,16 @@ body[data-screen="battle"] {
   text-align: center;
 }
 
-.coop-setup,
+.battle-screen .build-menu-card {
+  width: min(92vw, 420px);
+}
+
+.coop-setup {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .coop-lobby {
   display: flex;
   flex-direction: column;
@@ -223,13 +232,6 @@ body[data-screen="battle"] {
 
 .coop [hidden] {
   display: none;
-}
-
-.coop-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
 }
 
 .coop input {
@@ -243,12 +245,7 @@ body[data-screen="battle"] {
   font: inherit;
 }
 
-.coop-join {
-  display: flex;
-  gap: 8px;
-}
-
-.coop-join input {
+.coop-code {
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }

@@ -1,4 +1,4 @@
-import { openRoom, makeCode } from "./room.js?v=mp3";
+import { openRoom, makeCode } from "./room.js?v=mp10";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
 export const NET_VERSION = "mp2";

@@ -69,12 +69,10 @@
         '    <div class="coop" data-coop>' +
         '      <p class="coop-title">Co-op</p>' +
         '      <div class="coop-setup" data-coop-setup>' +
-        '        <label class="coop-field"><span>Name</span><input type="text" data-coop-name maxlength="16" placeholder="Soldier" autocomplete="off"></label>' +
+        '        <input type="text" data-coop-name maxlength="16" placeholder="Your name" aria-label="Name" autocomplete="off">' +
+        '        <input type="text" class="coop-code" data-coop-code maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" spellcheck="false">' +
         '        <button type="button" class="build-back" data-coop-host>Host a room</button>' +
-        '        <div class="coop-join">' +
-        '          <input type="text" data-coop-code maxlength="5" placeholder="Room code" autocomplete="off" spellcheck="false">' +
-        '          <button type="button" class="build-back" data-coop-join>Join</button>' +
-        "        </div>" +
+        '        <button type="button" class="build-back" data-coop-join>Join</button>' +
         "      </div>" +
         '      <div class="coop-lobby" data-coop-lobby hidden>' +
         '        <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
@@ -467,7 +465,7 @@
       }
 
       function loadSession() {
-        return import("../net/session.js?v=mp3");
+        return import("../net/session.js?v=mp10");
       }
 
       hostButton.addEventListener("click", function () {
@@ -548,7 +546,7 @@
         if (net) net.leave();
       };
 
-      import("../battle/app.js?v=mp3").then(function (mod) {
+      import("../battle/app.js?v=mp10").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

@@ -143,8 +143,7 @@ export function addPlayfort(scene, position) {
   const yellow = new THREE.MeshStandardMaterial({ color: "#f2c230", roughness: 0.4 });
   const red = new THREE.MeshStandardMaterial({ color: "#d9443a", roughness: 0.6, side: THREE.DoubleSide });
   const chain = new THREE.MeshStandardMaterial({ color: "#8d949a", roughness: 0.4, metalness: 0.7 });
-  const rubber = new THREE.MeshStandardMaterial({ color: "#2b2b2e", roughness: 0.8 });
-  const materials = [wood, canvasMaterial, slidePlastic, yellow, red, chain, rubber];
+  const materials = [wood, canvasMaterial, slidePlastic, yellow, red, chain];
   const textures = [woodMap, stripeMap];
 
   function add(mesh, parent) {
@@ -303,7 +302,7 @@ export function addPlayfort(scene, position) {
       const link = add(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, drop, 6), chain), swing);
       link.position.set(dx, -drop / 2, 0);
     });
-    const seat = add(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.025, 0.15), i === 0 ? rubber : yellow), swing);
+    const seat = add(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.025, 0.15), yellow), swing);
     seat.position.y = -drop;
     swings.push({ group: swing, phase: i * 2.1 });
   });

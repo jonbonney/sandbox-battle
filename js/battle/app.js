@@ -1,15 +1,15 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp3";
-import { createSandTools } from "../build/bucket.js?v=mp3";
-import { createTerrain } from "./terrain.js?v=mp3";
-import { createPlayer } from "./player.js?v=mp3";
-import { createArsenal } from "./weapons.js?v=mp3";
-import { createSounds } from "./sounds.js?v=mp3";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp3";
-import { createWaves } from "./waves.js?v=mp3";
-import { createCarver } from "./carve.js?v=mp3";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp3";
-import { createRemotePlayers } from "./remote-players.js?v=mp3";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp10";
+import { createSandTools } from "../build/bucket.js?v=mp10";
+import { createTerrain } from "./terrain.js?v=mp10";
+import { createPlayer } from "./player.js?v=mp10";
+import { createArsenal } from "./weapons.js?v=mp10";
+import { createSounds } from "./sounds.js?v=mp10";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp10";
+import { createWaves } from "./waves.js?v=mp10";
+import { createCarver } from "./carve.js?v=mp10";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp10";
+import { createRemotePlayers } from "./remote-players.js?v=mp10";
 
 const MAX_HEALTH = 100;
 const WAVE_HEAL = 35;
@@ -119,7 +119,8 @@ export function startBattle(root, hud, options) {
   pieces.importPieces(castle.pieces);
   if (hud.setCastle) hud.setCastle(castle.name, castle.id);
 
-  const terrain = createTerrain(castle.pieces);
+  // The loaded pieces, which have any details older saves lack (like bridge ladder feet).
+  const terrain = createTerrain(pieces.exportPieces());
   const carver = createCarver({ group: pieces.group, terrain: terrain });
   const spawn = findSpawn(terrain);
   if (net) {

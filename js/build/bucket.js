@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { SANDBOX, sandHeight } from "./sandbox.js?v=mp3";
-import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp3";
+import { SANDBOX, sandHeight } from "./sandbox.js?v=mp10";
+import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp10";
 import { createNpcModel } from "./npc.js?v=scale2";
-import { createHutModel, HUT } from "./hut.js?v=mp3";
-import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp3";
+import { createHutModel, HUT } from "./hut.js?v=mp10";
+import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp10";
 
 const TOWER_RADIUS = 0.138;
 const TOWER_H = 0.15;
@@ -37,7 +37,8 @@ export const PIECE_SIZE = {
   towerHeight: TOWER_H,
   footHeight: FOOT_H,
   footCount: FOOT_COUNT,
-  footOuter: TOWER_TOP - 0.003 - FOOT_BEVEL,
+  // The merlon bevel bulges out by FOOT_BEVEL, which lands it flush with the tower top.
+  footOuter: TOWER_TOP - FOOT_BEVEL,
   footDepth: 0.028,
   footArc: (Math.PI * 2 / FOOT_COUNT) * 0.46,
   wallRadius: WALL_RADIUS,
@@ -96,7 +97,7 @@ export function createSandTools(options) {
   // Keep the base at local y = 0 and the entire turret seat flat at TOWER_H.
   const towerBody = new THREE.CylinderGeometry(TOWER_TOP, TOWER_RADIUS, TOWER_H, 32);
   towerBody.translate(0, TOWER_H / 2, 0);
-  const footOuter = TOWER_TOP - 0.003 - FOOT_BEVEL;
+  const footOuter = PIECE_SIZE.footOuter;
   const footGeometry = createMerlonGeometry(footOuter - 0.028, footOuter, FOOT_H, (Math.PI * 2 / FOOT_COUNT) * 0.46);
   const wallBody = createWallGeometry();
   const rampGeometry = createRampGeometry(RAMP_W, RAMP_L, WALL_H);
@@ -638,7 +639,18 @@ export function createSandTools(options) {
     };
     record.ok = length >= BRIDGE.minLength && length <= BRIDGE.maxLength
       && Math.abs(record.y1 - record.y0) <= length * BRIDGE.maxSlope;
+    if (record.ok) setLadderFeet(record);
     return record;
+  }
+
+  // The ground just past each end of a bridge, where its ladders stand.
+  function setLadderFeet(record) {
+    const span = bridgeSpan(record);
+    const reach = span.length / 2 + BRIDGE.ladderOut;
+    const ux = Math.sin(record.yaw || 0);
+    const uz = Math.cos(record.yaw || 0);
+    record.foot0 = Math.max(0, groundAt(record.x - ux * reach, record.z - uz * reach) - SANDBOX.sandY);
+    record.foot1 = Math.max(0, groundAt(record.x + ux * reach, record.z + uz * reach) - SANDBOX.sandY);
   }
 
   function showBridge(record) {
@@ -843,6 +855,17 @@ export function createSandTools(options) {
       }
       addPiece(record);
     });
+    // Bridges saved before ladders: find their ladder feet now that everything
+    // they could stand on is in place.
+    const older = pieces.filter((p) => p.type === "bridge" && !Number.isFinite(p.foot0));
+    if (older.length) {
+      sand.parent.updateMatrixWorld(true);
+      older.forEach(function (record) {
+        setLadderFeet(record);
+        removePiece(record);
+        addPiece(record);
+      });
+    }
   }
 
   function dispose() {

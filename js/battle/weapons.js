@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=mp3";
-import { createSounds } from "./sounds.js?v=mp3";
+import { SANDBOX } from "../build/sandbox.js?v=mp10";
+import { createSounds } from "./sounds.js?v=mp10";
 import { createViewModels } from "./viewmodels.js?v=arsenal4";
-import { createEffects } from "./effects.js?v=mp3";
+import { createEffects } from "./effects.js?v=mp10";
 
 const RANGE = 14;
 const SWITCH_TIME = 0.32;

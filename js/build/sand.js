@@ -89,9 +89,101 @@ export function createSandMaps() {
   };
 }
 
+// The look of the two kinds of sand: loose (the bed and hills) and packed (the
+// stamped pieces). The debug panel (` key) edits these live; tweaks are kept in
+// the browser until reset.
+const TUNING_KEY = "sandbox-battle.sand-tuning";
+export const SAND_DEFAULTS = {
+  loose: { color: "#ffe4ae", roughness: 0.96, normal: 0.12, grainScale: GRAIN_SCALE, grainTint: 0.075, grainRough: 0.05, wash: 1, rim: 1, detailFar: 1.65, baseShade: 0 },
+  packed: { color: "#f2d096", roughness: 0.86, normal: 0.075, grainScale: GRAIN_SCALE, grainTint: 0.045, grainRough: 0.05, wash: 1, rim: 1, detailFar: 1.65, baseShade: 1 }
+};
+
+function loadTuning() {
+  const tuning = JSON.parse(JSON.stringify(SAND_DEFAULTS));
+  try {
+    const saved = JSON.parse(localStorage.getItem(TUNING_KEY) || "null");
+    if (saved) {
+      Object.keys(tuning).forEach(function (kind) {
+        Object.keys(tuning[kind]).forEach(function (key) {
+          const value = saved[kind] && saved[kind][key];
+          if (typeof value === typeof tuning[kind][key]) tuning[kind][key] = value;
+        });
+      });
+    }
+  } catch (err) {
+    // Unreadable or blocked storage: start from the defaults.
+  }
+  return tuning;
+}
+
+const tuning = loadTuning();
+const tuned = { loose: new Set(), packed: new Set() };
+// Shared by every material of a kind, so one change shows on all of them.
+const uniforms = {
+  loose: makeUniforms(tuning.loose),
+  packed: makeUniforms(tuning.packed)
+};
+
+function makeUniforms(t) {
+  return {
+    uSandScale: { value: t.grainScale },
+    uGrainTint: { value: t.grainTint },
+    uGrainRough: { value: t.grainRough },
+    uWash: { value: t.wash },
+    uRim: { value: t.rim },
+    uDetailFar: { value: t.detailFar },
+    uBaseShade: { value: t.baseShade }
+  };
+}
+
+function applyTuning(kind, material) {
+  const t = tuning[kind];
+  material.color.set(t.color);
+  material.roughness = t.roughness;
+  material.normalScale.setScalar(t.normal);
+}
+
+export function getSandTuning() {
+  return JSON.parse(JSON.stringify(tuning));
+}
+
+export function setSandTuning(kind, key, value) {
+  const t = tuning[kind];
+  if (!t || !(key in t)) return;
+  t[key] = value;
+  const u = uniforms[kind];
+  u.uSandScale.value = t.grainScale;
+  u.uGrainTint.value = t.grainTint;
+  u.uGrainRough.value = t.grainRough;
+  u.uWash.value = t.wash;
+  u.uRim.value = t.rim;
+  u.uDetailFar.value = t.detailFar;
+  u.uBaseShade.value = t.baseShade;
+  tuned[kind].forEach(function (material) { applyTuning(kind, material); });
+  try {
+    localStorage.setItem(TUNING_KEY, JSON.stringify(tuning));
+  } catch (err) {
+    // Not saved; still applies for now.
+  }
+}
+
+export function resetSandTuning() {
+  Object.keys(SAND_DEFAULTS).forEach(function (kind) {
+    Object.keys(SAND_DEFAULTS[kind]).forEach(function (key) {
+      setSandTuning(kind, key, SAND_DEFAULTS[kind][key]);
+    });
+  });
+  try {
+    localStorage.removeItem(TUNING_KEY);
+  } catch (err) {
+    // Nothing to clear.
+  }
+}
+
 function installSandShader(material, packed, sandY) {
+  const shared = uniforms[packed ? "packed" : "loose"];
   material.onBeforeCompile = function (shader) {
-    shader.uniforms.uSandScale = { value: GRAIN_SCALE };
+    Object.assign(shader.uniforms, shared);
     shader.uniforms.uSandY = { value: sandY };
     shader.uniforms.uPacked = { value: packed };
     shader.vertexShader = shader.vertexShader
@@ -107,16 +199,21 @@ function installSandShader(material, packed, sandY) {
         uniform float uSandScale;
         uniform float uSandY;
         uniform bool uPacked;
+        uniform float uGrainTint;
+        uniform float uGrainRough;
+        uniform float uWash;
+        uniform float uRim;
+        uniform float uDetailFar;
+        uniform float uBaseShade;
       `)
       .replace("#include <map_fragment>", `
         // Keep the wash continuous where the loose bed meets a hill.
         vec2 washUV = vSandWorldPos.xz * 0.32 + 0.5;
         float wash = texture2D(map, washUV).r - 0.5;
-        diffuseColor.rgb *= 1.0 + wash * vec3(0.19, 0.30, 0.42);
-        if (uPacked) {
-          float rise = smoothstep(uSandY, uSandY + 0.045, vSandWorldPos.y);
-          diffuseColor.rgb *= mix(vec3(0.90, 0.85, 0.80), vec3(1.0), rise);
-        }
+        diffuseColor.rgb *= 1.0 + wash * uWash * vec3(0.19, 0.30, 0.42);
+        // Darker, damper sand where a piece meets the bed.
+        float rise = smoothstep(uSandY, uSandY + 0.045, vSandWorldPos.y);
+        diffuseColor.rgb *= mix(vec3(1.0) - uBaseShade * vec3(0.10, 0.15, 0.20), vec3(1.0), rise);
       `)
       .replace("#include <normal_fragment_maps>", `
         // Keep the mesh's smooth lighting. Project only the fine detail onto each axis.
@@ -128,10 +225,10 @@ function installSandShader(material, packed, sandY) {
         vec4 tx = texture2D(normalMap, p.zy);
         vec4 ty = texture2D(normalMap, p.xz);
         vec4 tz = texture2D(normalMap, p.xy);
-        float detail = 1.0 - smoothstep(0.35, 1.65, length(vViewPosition));
+        float detail = 1.0 - smoothstep(0.35, max(0.36, uDetailFar), length(vViewPosition));
         float grain = (dot(vec3(tx.a, ty.a, tz.a), weights) - 0.5) * detail;
-        diffuseColor.rgb *= 1.0 + grain * (uPacked ? 0.045 : 0.075);
-        roughnessFactor += grain * 0.05;
+        diffuseColor.rgb *= 1.0 + grain * uGrainTint;
+        roughnessFactor += grain * uGrainRough;
 
         vec2 dx = (tx.rg * 2.0 - 1.0) * normalScale;
         vec2 dy = (ty.rg * 2.0 - 1.0) * normalScale;
@@ -143,7 +240,7 @@ function installSandShader(material, packed, sandY) {
       `)
       .replace("#include <opaque_fragment>", `
         float rim = 1.0 - saturate(dot(nonPerturbedNormal, normalize(vViewPosition)));
-        outgoingLight += vec3(0.085, 0.057, 0.028) * rim * rim;
+        outgoingLight += vec3(0.085, 0.057, 0.028) * rim * rim * uRim;
         #include <opaque_fragment>
       `);
   };
@@ -152,20 +249,21 @@ function installSandShader(material, packed, sandY) {
 export function createSandMaterial(maps, options) {
   const settings = options || {};
   const packed = !!settings.packed;
+  const kind = packed ? "packed" : "loose";
   const material = new THREE.MeshStandardMaterial({
-    color: packed ? "#f2d096" : "#ffe4ae",
     toneMapped: false,
     map: maps.map,
     normalMap: maps.normalMap,
-    roughness: packed ? 0.86 : 0.96,
     metalness: 0,
     vertexColors: !!settings.vertexColors,
     transparent: !!settings.transparent,
     opacity: settings.opacity == null ? 1 : settings.opacity,
     depthWrite: settings.depthWrite !== false
   });
-  material.normalScale.setScalar(packed ? 0.075 : 0.12);
+  applyTuning(kind, material);
   installSandShader(material, packed, settings.sandY == null ? 0.16 : settings.sandY);
+  tuned[kind].add(material);
+  material.addEventListener("dispose", function () { tuned[kind].delete(material); });
   return material;
 }
 
