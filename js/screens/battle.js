@@ -469,7 +469,7 @@
       }
 
       function loadSession() {
-        return import("../net/session.js?v=mp12");
+        return import("../net/session.js?v=mp13");
       }
 
       hostButton.addEventListener("click", function () {

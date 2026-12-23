@@ -8,7 +8,16 @@ const APP_ID = "sandbox-battle-coop";
 // (phones on cellular, school and office Wi-Fi, some routers). Without one,
 // those players find the room but can't connect. Entries look like
 // { urls: "turn:host:port", username: "...", credential: "..." }.
-const TURN_SERVERS = [];
+const TURN_USER = "0c92aaacc31b20e684f1778a";
+const TURN_PASS = "zVaCyjeYwic5LRPP";
+const TURN_SERVERS = [
+  "turn:global.relay.metered.ca:80",
+  "turn:global.relay.metered.ca:80?transport=tcp",
+  "turn:global.relay.metered.ca:443",
+  "turns:global.relay.metered.ca:443?transport=tcp"
+].map(function (urls) {
+  return { urls: urls, username: TURN_USER, credential: TURN_PASS };
+});
 // Matchmaking servers both players must reach. Big, long-running public Nostr
 // relays; all of them are used at once so one being down or blocked doesn't
 // stop players finding each other.
