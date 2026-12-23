@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=mp10";
+import { SANDBOX } from "../build/sandbox.js?v=mp12";
 
 // Insect types. Sizes are toy scale: a worker ant is a bit shorter than the soldier is tall.
 export const INSECTS = {

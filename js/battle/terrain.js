@@ -1,7 +1,7 @@
-import { SANDBOX, sandHeight } from "../build/sandbox.js?v=mp10";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=mp10";
-import { houseHeight } from "../build/house.js?v=mp10";
-import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=mp10";
+import { SANDBOX, sandHeight } from "../build/sandbox.js?v=mp12";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=mp12";
+import { houseHeight } from "../build/house.js?v=mp12";
+import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=mp12";
 
 export const YARD_LIMIT = 6;
 

@@ -370,6 +370,7 @@
       var soloGoal = goal.textContent;
       var closedText = {
         "not-found": "Couldn't find that room. Check the code, and make sure the host is still in it.",
+        blocked: "Found the room, but your network blocked the connection to the host. Try both being on the same Wi-Fi, or turning off a VPN.",
         full: "That room is full (4 players).",
         version: "That room is running a different version of the game. Everyone should refresh the page.",
         "host-left": "The host left, so the room closed."
@@ -442,6 +443,9 @@
         setCoopStatus("");
         renderPlayers(net.players());
         netOff.push(net.on("players", renderPlayers));
+        netOff.push(net.on("blocked", function () {
+          setCoopStatus("Someone found your room but couldn't connect: one of your networks is blocking it.");
+        }));
         netOff.push(net.on("start", function () {
           if (!battleModule) return;
           restart();
@@ -465,7 +469,7 @@
       }
 
       function loadSession() {
-        return import("../net/session.js?v=mp10");
+        return import("../net/session.js?v=mp12");
       }
 
       hostButton.addEventListener("click", function () {
@@ -546,7 +550,7 @@
         if (net) net.leave();
       };
 
-      import("../battle/app.js?v=mp10").then(function (mod) {
+      import("../battle/app.js?v=mp12").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

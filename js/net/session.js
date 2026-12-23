@@ -1,4 +1,4 @@
-import { openRoom, makeCode } from "./room.js?v=mp10";
+import { openRoom, makeCode } from "./room.js?v=mp12";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
 export const NET_VERSION = "mp2";
@@ -12,8 +12,9 @@ const JOIN_TIMEOUT = 20000;
 //   "start" (castle)          the match began (or was already running)
 //   "pose" (peerId, pose)     a teammate moved
 //   "joined" (peerId)         host only: a guest was let in
+//   "blocked"                 host only: someone found the room but couldn't connect
 //   "closed" (reason)         the session ended: "host-left", "not-found",
-//                             "full", "version" or "left"
+//                             "blocked", "full", "version" or "left"
 export async function hostGame(options) {
   const code = makeCode();
   const room = await openRoom(code, options);
@@ -110,10 +111,15 @@ function createSession(room, code, isHost, options) {
     room.onLeave(function (peerId) {
       if (peerId === hostId) close("host-left");
     });
+    // Someone answered but the connection failed: if the host never gets
+    // through, that's the reason, not a missing room.
+    let blocked = false;
+    room.onBlocked(function () { blocked = true; });
     joinTimer = setTimeout(function () {
-      if (!hostId) close("not-found");
+      if (!hostId) close(blocked ? "blocked" : "not-found");
     }, JOIN_TIMEOUT);
   }
+  if (isHost) room.onBlocked(function () { emit("blocked"); });
 
   function setRoster(roster) {
     players.clear();

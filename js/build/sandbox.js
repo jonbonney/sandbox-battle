@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp10";
-import "./sand-debug.js?v=mp10";
+import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp12";
+import "./sand-debug.js?v=mp12";
 import { addSandDetails } from "./sand-details.js";
-import { addYardGrass } from "./grass.js?v=mp10";
-import { addPlayfort } from "./playfort.js?v=mp10";
-import { addPicketFence } from "./picket-fence.js?v=mp10";
-import { addHouse, HOUSE } from "./house.js?v=mp10";
+import { addYardGrass } from "./grass.js?v=mp12";
+import { addPlayfort } from "./playfort.js?v=mp12";
+import { addPicketFence } from "./picket-fence.js?v=mp12";
+import { addHouse, HOUSE } from "./house.js?v=mp12";
 
 export const SANDBOX = {
   width: 2.4,

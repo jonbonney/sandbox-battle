@@ -1,5 +1,5 @@
-import { PIECE_SIZE } from "../build/bucket.js?v=mp10";
-import { SANDBOX } from "../build/sandbox.js?v=mp10";
+import { PIECE_SIZE } from "../build/bucket.js?v=mp12";
+import { SANDBOX } from "../build/sandbox.js?v=mp12";
 
 // The soldier is the same size as the NPC figure, so everything is toy scale.
 const EYE = PIECE_SIZE.figureHeight * 0.86;

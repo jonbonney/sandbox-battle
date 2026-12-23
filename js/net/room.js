@@ -4,6 +4,24 @@
 // BroadcastChannel instead, which needs no network (handy for testing).
 
 const APP_ID = "sandbox-battle-coop";
+// Relay (TURN) servers for players whose networks block direct connections
+// (phones on cellular, school and office Wi-Fi, some routers). Without one,
+// those players find the room but can't connect. Entries look like
+// { urls: "turn:host:port", username: "...", credential: "..." }.
+const TURN_SERVERS = [];
+// Matchmaking servers both players must reach. Big, long-running public Nostr
+// relays; all of them are used at once so one being down or blocked doesn't
+// stop players finding each other.
+const RELAYS = [
+  "wss://relay.damus.io",
+  "wss://nos.lol",
+  "wss://relay.primal.net",
+  "wss://relay.nostr.net",
+  "wss://relay.snort.social",
+  "wss://nostr.mom",
+  "wss://offchain.pub",
+  "wss://relay.nostr.band"
+];
 const CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const LOCAL_PING = 1000;
 const LOCAL_TIMEOUT = 4000;
@@ -37,6 +55,8 @@ export async function openRoom(code, options) {
 
   return {
     selfId: raw.selfId,
+    // Someone found the room but a direct connection to them failed.
+    onBlocked: function (fn) { if (raw.onBlocked) raw.onBlocked(fn); },
     send: function (type, data, target) { raw.send({ t: type, d: data }, target); },
     on: function (type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
     onJoin: function (fn) { joins.push(fn); },
@@ -47,11 +67,25 @@ export async function openRoom(code, options) {
 
 async function joinTrystero(roomId) {
   const trystero = await import("trystero");
-  const room = trystero.joinRoom({ appId: APP_ID, maxUsers: 4, identity: "none" }, roomId);
+  const config = {
+    appId: APP_ID,
+    maxUsers: 4,
+    identity: "none",
+    relayConfig: { urls: RELAYS, redundancy: RELAYS.length }
+  };
+  if (TURN_SERVERS.length) config.turnConfig = TURN_SERVERS;
+  const room = trystero.joinRoom(config, roomId);
   const action = room.makeAction("m");
   const self = await room.getSelf();
+  let onBlocked = function () {};
+  if (room.onError) {
+    room.onError(function (error) {
+      if (error && error.code === "peer-connect-failed") onBlocked(error.peerId);
+    });
+  }
   return {
     selfId: self.peerId,
+    onBlocked: function (fn) { onBlocked = fn; },
     send: function (message, target) {
       action.send(message, target ? { target: target } : undefined).catch(function () {});
     },

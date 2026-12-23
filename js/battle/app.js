@@ -1,15 +1,15 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp10";
-import { createSandTools } from "../build/bucket.js?v=mp10";
-import { createTerrain } from "./terrain.js?v=mp10";
-import { createPlayer } from "./player.js?v=mp10";
-import { createArsenal } from "./weapons.js?v=mp10";
-import { createSounds } from "./sounds.js?v=mp10";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp10";
-import { createWaves } from "./waves.js?v=mp10";
-import { createCarver } from "./carve.js?v=mp10";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp10";
-import { createRemotePlayers } from "./remote-players.js?v=mp10";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp12";
+import { createSandTools } from "../build/bucket.js?v=mp12";
+import { createTerrain } from "./terrain.js?v=mp12";
+import { createPlayer } from "./player.js?v=mp12";
+import { createArsenal } from "./weapons.js?v=mp12";
+import { createSounds } from "./sounds.js?v=mp12";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp12";
+import { createWaves } from "./waves.js?v=mp12";
+import { createCarver } from "./carve.js?v=mp12";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp12";
+import { createRemotePlayers } from "./remote-players.js?v=mp12";
 
 const MAX_HEALTH = 100;
 const WAVE_HEAL = 35;

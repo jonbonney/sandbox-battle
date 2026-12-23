@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp10";
+import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp12";
 
 // Outer width of the square hut, how tall its walls stand above the sand, and
 // the pitched roof on top (ridge runs along local x, the door faces +z).

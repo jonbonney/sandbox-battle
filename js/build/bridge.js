@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp10";
+import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp12";
 
 // A footbridge spanning local z from -length/2 to +length/2. `y0` and `y1` are
 // the deck top above the sand at each end, so one bridge can link a hill to a

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createNpcModel } from "../build/npc.js?v=scale2";
-import { PIECE_SIZE } from "../build/bucket.js?v=mp10";
+import { PIECE_SIZE } from "../build/bucket.js?v=mp12";
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
 const DELAY = 110;

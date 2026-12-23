@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { createSandboxWorld } from "./sandbox.js?v=mp10";
-import { createFlyCamera } from "./fly-camera.js?v=mp10";
-import { createSandTools } from "./bucket.js?v=mp10";
+import { createSandboxWorld } from "./sandbox.js?v=mp12";
+import { createFlyCamera } from "./fly-camera.js?v=mp12";
+import { createSandTools } from "./bucket.js?v=mp12";
 
 function disposeObject(root) {
   root.traverse(function (node) {
