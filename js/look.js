@@ -10,20 +10,32 @@ export const LOOK_PARTS = [
   { key: "hair", label: "Hair", colors: ["#542f28", "#2a1d18", "#8a5a32", "#d9a05b", "#f3d98a", "#b5392a", "#9aa0a6", "#f4f1ea"] }
 ];
 
+// What the avatar holds on the main menu, by arsenal weapon id.
+export const GUNS = [
+  { id: "mg", label: "Machine gun" },
+  { id: "shotgun", label: "Shotgun" },
+  { id: "rocket", label: "Rocket" },
+  { id: "ray", label: "Ray gun" },
+  { id: "bat", label: "Bat" },
+  { id: "none", label: "None" }
+];
+
 export const DEFAULT_LOOK = LOOK_PARTS.reduce(function (look, part) {
   look[part.key] = part.colors[0];
   return look;
-}, {});
+}, { gun: GUNS[0].id });
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
-// Only known parts, only #rrggbb colors; anything else falls back to the default.
+// Only known parts, only #rrggbb colors, only known guns; anything else falls back to the default.
 export function cleanLook(look) {
   const out = {};
   LOOK_PARTS.forEach(function (part) {
     const color = look && look[part.key];
     out[part.key] = typeof color === "string" && HEX.test(color) ? color.toLowerCase() : DEFAULT_LOOK[part.key];
   });
+  const gun = look && look.gun;
+  out.gun = GUNS.some(function (g) { return g.id === gun; }) ? gun : DEFAULT_LOOK.gun;
   return out;
 }
 
@@ -46,7 +58,7 @@ export function saveLook(look) {
 }
 
 export function randomLook() {
-  const out = {};
+  const out = { gun: DEFAULT_LOOK.gun };
   LOOK_PARTS.forEach(function (part) {
     out[part.key] = part.colors[Math.floor(Math.random() * part.colors.length)];
   });

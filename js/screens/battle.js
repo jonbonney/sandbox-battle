@@ -43,6 +43,7 @@
         '<p class="down-hint" data-start-hint hidden>Click to start</p>' +
         '<span class="bug-tracker flag-marker" data-flag-marker hidden aria-hidden="true"></span>' +
         '<div class="wave-pill" data-wave aria-live="polite">Get ready…</div>' +
+        '<div class="team-chip" data-team hidden></div>' +
         '<div class="kill-count" aria-label="Bugs squished">' +
         '  <span class="hud-badge bug" aria-hidden="true">' + ICON_BUG + "</span>" +
         '  <span class="kill-num" data-kills>0</span><span class="kill-label" data-kills-label>bugs</span>' +
@@ -131,6 +132,10 @@
       var lastFlag = -1;
       var killCount = root.querySelector("[data-kills]");
       var killLabel = root.querySelector("[data-kills-label]");
+      var teamChip = root.querySelector("[data-team]");
+      var downText = downHint.textContent;
+      var mode = "survival";
+      var teamNames = { red: "Shovelers", blue: "Bucketheads" };
       var placingState = "";
       var bannerTimer = 0;
       var started = false;
@@ -192,9 +197,32 @@
             placeMarker(trackerNodes[i], list[i]);
           }
         },
-        setKills: function (count) {
+        // noun: what's being counted, plural (bugs by default).
+        setKills: function (count, noun) {
+          var plural = noun || "bugs";
           killCount.textContent = count;
-          killLabel.textContent = count === 1 ? "bug" : "bugs";
+          killLabel.textContent = count === 1 ? plural.replace(/s$/, "") : plural;
+        },
+        // Capture the flag: which team we're on, the score, and what E would do here.
+        setTeam: function (team, info) {
+          teamChip.hidden = false;
+          teamChip.className = "team-chip is-" + team;
+          teamChip.textContent = "You're a " + info.name.replace(/s$/, "");
+        },
+        setScore: function (score, team) {
+          wavePill.innerHTML = "";
+          ["red", "blue"].forEach(function (id, i) {
+            if (i) wavePill.appendChild(document.createTextNode(" – "));
+            var side = document.createElement("span");
+            side.className = "team-score is-" + id + (id === team ? " is-mine" : "");
+            side.textContent = i ? score[id] + " " + teamNames[id] : teamNames[id] + " " + score[id];
+            wavePill.appendChild(side);
+          });
+        },
+        setHint: function (text) {
+          flagHint.hidden = !text;
+          flagHint.classList.remove("is-ok");
+          flagHint.textContent = text || "";
         },
         setFlagMarker: function (t) {
           placeMarker(flagMarker, t);
@@ -241,8 +269,9 @@
           clearTimeout(bannerTimer);
           bannerTimer = setTimeout(function () { banner.hidden = true; }, 2600);
         },
-        setDown: function (down) {
+        setDown: function (down, text) {
           downHint.hidden = !down;
+          downHint.textContent = text || downText;
         },
         gameOver: function (stats) {
           over = true;
@@ -273,6 +302,8 @@
           node.hidden = true;
           return;
         }
+        if (t.color) node.style.setProperty("--marker", t.color);
+        else node.style.removeProperty("--marker");
         var width = root.clientWidth;
         var height = root.clientHeight;
         var margin = 34;
@@ -312,10 +343,13 @@
         }
         hud.setHealth(100, 100);
         wavePill.textContent = "Get ready…";
+        teamChip.hidden = true;
         var coop = net && net.started();
+        mode = coop ? net.castle().mode || "survival" : Sandbox.battleMode === "ctf" ? "ctf" : "survival";
+        root.classList.toggle("is-ctf", mode === "ctf");
         root._battle = battleModule.startBattle(root, hud, coop
-          ? { net: net, castle: net.castle() }
-          : { buildId: Sandbox.battleBuildId });
+          ? { net: net, castle: net.castle(), mode: mode, teams: net.castle().teams }
+          : { buildId: Sandbox.battleBuildId, mode: mode });
         syncCoop();
         if (waitingForClick) root._battle.play();
       }
@@ -386,7 +420,9 @@
 
       function syncCoop() {
         coopBox.hidden = !net;
-        goal.textContent = net
+        goal.textContent = mode === "ctf"
+          ? "Capture the flag: Shovelers (red) against Bucketheads (blue). Find the other team's flag (it isn't marked), touch it to grab it, and carry it back to your end of the sandbox to score. Press E to put a flag down, or to pick up and move your own. If you're taken out you drop what you're carrying and come back at your end."
+          : net
           ? (net.isHost ? "You're the host: plant the flag to start the waves. " : "The host plants the flag. ") +
             "Bugs go after whoever is closest, and the flag. If you go down, you're back when the wave is cleared. If the flag falls or the whole squad is down, it's over."
           : soloGoal;
@@ -446,7 +482,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=look2").then(function (mod) {
+      import("../battle/app.js?v=ctf4").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

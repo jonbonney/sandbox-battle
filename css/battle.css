@@ -587,6 +587,52 @@ body[data-screen="battle"] {
   animation: hud-pulse 1s ease-in-out infinite alternate;
 }
 
+/* Capture the flag: no flag to defend, the score in the pill, our team under it. */
+.battle-screen.is-ctf .flag-health,
+.battle-screen.is-ctf .wave-pill::before {
+  display: none;
+}
+
+.team-score.is-red {
+  color: #ff8a7d;
+}
+
+.team-score.is-blue {
+  color: #8fc2ff;
+}
+
+.team-score.is-mine {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.team-chip {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  padding: 4px 14px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.team-chip[hidden] {
+  display: none;
+}
+
+.team-chip.is-red {
+  background: rgba(229, 72, 59, 0.85);
+}
+
+.team-chip.is-blue {
+  background: rgba(63, 125, 224, 0.85);
+}
+
 /* Bugs squished, top right. */
 .kill-count {
   right: 22px;
@@ -694,7 +740,7 @@ body[data-screen="battle"] {
   top: -15px;
   width: 34px;
   height: 30px;
-  background: #ff5a3c;
+  background: var(--marker, #ff5a3c);
   clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%);
   filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
   animation: bug-tracker-pulse 0.9s ease-in-out infinite alternate;
@@ -709,7 +755,7 @@ body[data-screen="battle"] {
 }
 
 .flag-marker::before {
-  background: #4fb3ff;
+  background: var(--marker, #4fb3ff);
   animation-duration: 0.35s;
 }
 

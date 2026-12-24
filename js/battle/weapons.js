@@ -175,7 +175,7 @@ export function createArsenal(options) {
         sounds.clank();
       }
     } else {
-      effects.impact(hit.point, normal, bugColor, puffs, speed || 0.8);
+      effects.impact(hit.point, normal, hit.insect.color || bugColor, puffs, speed || 0.8);
     }
   }
 

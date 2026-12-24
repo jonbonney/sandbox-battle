@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { npcParts } from "../build/npc.js?v=look1";
-import { cleanLook } from "../look.js?v=look1";
+import { cleanLook } from "../look.js?v=look3";
 import { PIECE_SIZE } from "../build/bucket.js?v=mp31";
 import { createViewModels } from "./viewmodels.js?v=arsenal4";
-import { createFlagModel } from "./flag.js?v=mp31";
+import { createFlagModel } from "./flag.js?v=ctf1";
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
 const DELAY = 110;
@@ -87,6 +87,8 @@ export function createRemotePlayers(options) {
     new THREE.Vector3(0, 1, 0)
   ));
   const avatars = new Map();
+  const hitboxGeometry = new THREE.BoxGeometry(46, 100, 36);
+  const hitboxMaterial = new THREE.MeshBasicMaterial({ visible: false });
   const roster = new Map();
   const glow = glowTexture();
   const flashFire = new THREE.SpriteMaterial({ map: glow, color: "#ffd36a", blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -94,7 +96,9 @@ export function createRemotePlayers(options) {
   const FLASH_SIZE = 0.3 * ITEM_SCALE * UNIT;
   // The flag a teammate carries while picking where to plant it, full size, held
   // across the chest: right hand low, left hand high, the pole running through both.
-  const carriedFlag = createFlagModel();
+  // Carried flags by pose code: 1 red (also the co-op flag being planted), 2 blue.
+  const carriedFlags = [createFlagModel("#e5483b"), createFlagModel("#3f7de0")];
+  const carriedFlag = carriedFlags[0];
   const reach = HAND.length();
   const down = new THREE.Vector3(0, -1, 0);
   const shoulderR = PIVOTS.armR.clone().sub(PIVOTS.torso);
@@ -216,12 +220,20 @@ export function createRemotePlayers(options) {
       armR.add(holder);
       return holder;
     });
-    const flagHolder = carriedFlag.group.clone();
-    flagHolder.position.copy(poleFoot);
-    flagHolder.quaternion.copy(poleTurn);
-    flagHolder.scale.setScalar(1 / UNIT);
-    flagHolder.visible = false;
-    torso.add(flagHolder);
+    const flagHolders = carriedFlags.map(function (model) {
+      const holder = model.group.clone();
+      holder.position.copy(poleFoot);
+      holder.quaternion.copy(poleTurn);
+      holder.scale.setScalar(1 / UNIT);
+      holder.visible = false;
+      torso.add(holder);
+      return holder;
+    });
+    // What a shot at this soldier hits: a box around the figure, never drawn.
+    const hitbox = new THREE.Mesh(hitboxGeometry, hitboxMaterial);
+    hitbox.position.y = 50;
+    hitbox.userData.id = id;
+    figure.add(hitbox);
 
     const tag = nameTag(info.name, info.color);
     tag.position.y = TAG_HEIGHT;
@@ -234,7 +246,7 @@ export function createRemotePlayers(options) {
     scene.add(group);
     const avatar = {
       id: id, group: group, body: body, hips: hips, torso: torso, head: head,
-      armL: armL, armR: armR, legL: legL, legR: legR, items: items, flag: flagHolder, tag: tag, flash: flash,
+      armL: armL, armR: armR, legL: legL, legR: legR, items: items, flags: flagHolders, hitbox: hitbox, tag: tag, flash: flash,
       samples: [], crouch: 0, down: 0, run: 0, air: 0, speed: 0, stride: 0,
       weapon: 0, flashTime: 0, kick: 0, swing: -1,
       last: null, name: info.name, color: info.color, look: JSON.stringify(info.look || null)
@@ -266,7 +278,7 @@ export function createRemotePlayers(options) {
     });
   }
 
-  // [x, y, z, yaw, pitch, crouch, down, weapon, running, airborne, placing flag]
+  // [x, y, z, yaw, pitch, crouch, down, weapon, running, airborne, flag carried (0 none, 1 red, 2 blue)]
   function setPose(id, pose) {
     if (!roster.has(id)) return;
     const avatar = avatars.get(id) || create(id);
@@ -338,7 +350,7 @@ export function createRemotePlayers(options) {
       avatar.armL.rotation.set(-1.25 + aim * 0.8 + swing * 0.05 - kick, 0, 0.55);
     }
     avatar.weapon = weapon;
-    avatar.flag.visible = carrying;
+    avatar.flags.forEach(function (holder, i) { holder.visible = carrying === i + 1; });
     avatar.items.forEach(function (item, i) { item.visible = !carrying && i === weapon; });
   }
 
@@ -382,7 +394,7 @@ export function createRemotePlayers(options) {
       avatar.run = ease(avatar.run, q[8] && !q[5] ? 1 : 0, 8, dt);
       avatar.down = ease(avatar.down, q[6] ? 1 : 0, 8, dt);
       avatar.air = ease(avatar.air, q[9] && !q[6] ? 1 : 0, 14, dt);
-      animate(avatar, p[4] + (q[4] - p[4]) * t, Number.isInteger(q[7]) ? q[7] : 0, !!q[10] && !q[6], dt);
+      animate(avatar, p[4] + (q[4] - p[4]) * t, Number.isInteger(q[7]) ? q[7] : 0, q[6] ? 0 : q[10] | 0, dt);
       avatar.body.rotation.x = -avatar.down * Math.PI / 2;
       avatar.body.position.y = avatar.down * 0.003;
       avatar.tag.position.y = TAG_HEIGHT * (1 - avatar.crouch * 0.25) * (1 - avatar.down * 0.7);
@@ -406,6 +418,25 @@ export function createRemotePlayers(options) {
       avatar.flash.material.rotation = Math.random() * Math.PI;
     }
     return muzzleOf(avatar, new THREE.Vector3(), shot.w);
+  }
+
+  // The nearest soldier along a ray who's up and passes the filter (by id).
+  const ray = new THREE.Raycaster();
+  function hitTest(origin, direction, far, filter) {
+    const boxes = [];
+    avatars.forEach(function (avatar) {
+      const s = avatar.samples;
+      if (!avatar.group.visible || !s.length || s[s.length - 1].pose[6]) return;
+      if (filter && !filter(avatar.id)) return;
+      avatar.group.updateMatrixWorld(true);
+      boxes.push(avatar.hitbox);
+    });
+    if (!boxes.length) return null;
+    ray.set(origin, direction);
+    ray.far = far;
+    const hits = ray.intersectObjects(boxes, false);
+    if (!hits.length) return null;
+    return { point: hits[0].point, distance: hits[0].distance, id: hits[0].object.userData.id };
   }
 
   function count() {
@@ -433,14 +464,18 @@ export function createRemotePlayers(options) {
     glow.dispose();
     flashFire.dispose();
     flashRay.dispose();
-    carriedFlag.group.traverse(function (node) {
-      if (node.isMesh) node.geometry.dispose();
+    carriedFlags.forEach(function (model) {
+      model.group.traverse(function (node) {
+        if (node.isMesh) node.geometry.dispose();
+      });
+      model.materials.forEach(function (m) { m.dispose(); });
     });
-    carriedFlag.materials.forEach(function (m) { m.dispose(); });
+    hitboxGeometry.dispose();
+    hitboxMaterial.dispose();
   }
 
   return {
     setRoster: setRoster, setPose: setPose, update: update, fired: fired,
-    count: count, positions: positions, dispose: dispose
+    count: count, positions: positions, hitTest: hitTest, dispose: dispose
   };
 }

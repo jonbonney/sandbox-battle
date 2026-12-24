@@ -190,6 +190,11 @@ export function startBuild(root) {
       tools.setPaused(paused);
     },
     save: saveCastle,
+    // What's in the sandbox right now (saved or not), for a map file.
+    exportMap: function () {
+      const build = buildId && window.Sandbox && window.Sandbox.getBuild ? window.Sandbox.getBuild(buildId) : null;
+      return { name: build ? build.name : "New build", pieces: tools.exportPieces() };
+    },
     stop: function () {
       running = false;
       cancelAnimationFrame(frame);

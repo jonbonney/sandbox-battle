@@ -56,12 +56,29 @@ function buildModel(clothColor, ghost) {
   return { group: group, base: base, cloth: cloth, clothMat: clothMat, materials: materials, rest: clothGeo.attributes.position.array.slice() };
 }
 
+function waveCloth(model, time, strength) {
+  const pos = model.cloth.geometry.attributes.position;
+  const rest = model.rest;
+  for (let i = 0; i < pos.count; i++) {
+    const x = rest[i * 3];
+    pos.array[i * 3 + 2] = Math.sin(time * 6 - x * 220) * 0.0025 * (x / CLOTH_W) * strength;
+  }
+  pos.needsUpdate = true;
+  model.cloth.geometry.computeVertexNormals();
+}
+
 // The flag on its own, as a teammate carries it before planting: the pole points up
 // from its foot, with no base. Returns the group and the height of the pole.
-export function createFlagModel() {
-  const model = buildModel("#e5483b", false);
-  model.base.visible = false;
-  return { group: model.group, height: POLE_HEIGHT, materials: model.materials };
+// Standing, it keeps its base (a team flag on the ground) and can wave.
+export function createFlagModel(color, standing) {
+  const model = buildModel(color || "#e5483b", false);
+  model.base.visible = !!standing;
+  return {
+    group: model.group,
+    height: POLE_HEIGHT,
+    materials: model.materials,
+    wave: function (time) { waveCloth(model, time, 1); }
+  };
 }
 
 function inSandbox(x, z) {
@@ -119,15 +136,7 @@ export function createFlag(options) {
   }
 
   function wave(model, dt, strength) {
-    const pos = model.cloth.geometry.attributes.position;
-    const rest = model.rest;
-    for (let i = 0; i < pos.count; i++) {
-      const x = rest[i * 3];
-      const along = x / CLOTH_W;
-      pos.array[i * 3 + 2] = Math.sin(time * 6 - x * 220) * 0.0025 * along * strength;
-    }
-    pos.needsUpdate = true;
-    model.cloth.geometry.computeVertexNormals();
+    waveCloth(model, time, strength);
   }
 
   // Shows the ghost flag where it would go. Returns true if that spot is allowed.

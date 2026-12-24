@@ -1,15 +1,18 @@
 import * as THREE from "three";
 import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createSandTools } from "../build/bucket.js?v=mp31";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=mp31";
 import { createTerrain } from "./terrain.js?v=mp31";
 import { createPlayer } from "./player.js?v=mp31";
-import { createArsenal } from "./weapons.js?v=mp31";
+import { createArsenal } from "./weapons.js?v=ctf1";
 import { createSounds } from "./sounds.js?v=mp31";
 import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp31";
 import { createWaves } from "./waves.js?v=mp31";
 import { createCarver } from "./carve.js?v=mp31";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=mp31";
-import { createRemotePlayers } from "./remote-players.js?v=look1";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=ctf1";
+import { createRemotePlayers } from "./remote-players.js?v=ctf2";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=ctf2";
+
+export { assignTeams };
 
 const MAX_HEALTH = 100;
 const WAVE_HEAL = 35;
@@ -21,6 +24,9 @@ const FLAG_ALERT = 3;
 const FLAG_BANNER_GAP = 10;
 const POSE_RATE = 1 / 20;
 const SPAWN_SPACING = 0.04;
+// Capture the flag: weapons are tuned for bugs, so hits on soldiers count for more.
+const PVP_SCALE = 8;
+const RESPAWN_TIME = 3;
 
 function disposeObject(root) {
   root.traverse(function (node) {
@@ -60,11 +66,13 @@ function defaultCastle() {
   return pieces;
 }
 
-// The chosen build, else the most recent one with pieces, else the default castle.
+// The chosen build or official map, else the most recent build with pieces,
+// else the default castle.
 export function loadCastle(buildId) {
   const builds = window.Sandbox && window.Sandbox.listBuilds ? window.Sandbox.listBuilds() : [];
+  const official = (window.Sandbox && window.Sandbox.officialMaps) || [];
   const usable = builds.filter(function (b) { return Array.isArray(b.pieces) && b.pieces.length; });
-  const chosen = usable.find(function (b) { return b.id === buildId; }) || usable[0];
+  const chosen = usable.concat(official).find(function (b) { return b.id === buildId; }) || usable[0];
   if (chosen) return { id: chosen.id, name: chosen.name, pieces: chosen.pieces };
   return { id: null, name: "Default castle", pieces: defaultCastle() };
 }
@@ -123,8 +131,21 @@ export function startBattle(root, hud, options) {
   // The loaded pieces, which have any details older saves lack (like bridge ladder feet).
   const terrain = createTerrain(pieces.exportPieces());
   const carver = createCarver({ group: pieces.group, terrain: terrain });
-  const spawn = findSpawn(terrain);
-  if (net) {
+  const selfId = net ? net.selfId : "me";
+  // Capture the flag (a PvP match between two teams) or survival against the bugs.
+  const ctf = options && options.mode === "ctf" ? createCtf({
+    scene: world.scene,
+    terrain: terrain,
+    host: !net || net.isHost,
+    selfId: selfId,
+    teams: (options && options.teams) || assignTeams([selfId]),
+    positionOf: positionOf,
+    send: send,
+    onChange: onCtfChange
+  }) : null;
+  let myTeam = ctf ? ctf.teamOf(selfId) || "red" : "";
+  let spawn = ctf ? ctf.spawnSpot(myTeam) : findSpawn(terrain);
+  if (net && !ctf) {
     // Teammates stand side by side instead of inside each other.
     const me = net.players().find(function (p) { return p.id === net.selfId; });
     spawn.x += (me ? me.slot : 0) * SPAWN_SPACING;
@@ -135,14 +156,13 @@ export function startBattle(root, hud, options) {
   const flag = createFlag({ scene: world.scene, terrain: terrain, camera: camera, targets: targets });
   // Solo, or the co-op host: runs the bugs and waves. Co-op guests mirror them.
   const sim = !net || net.isHost;
-  const selfId = net ? net.selfId : "me";
   let health = MAX_HEALTH;
   let kills = 0;
   let over = false;
   // Knocked out in co-op: watching until the wave is cleared.
   let down = false;
   // Guests wait for the host to plant the flag instead.
-  let placing = sim;
+  let placing = sim && !ctf;
   let flagAlert = 0;
   let flagBanner = 0;
   let waveInfo = null;
@@ -203,6 +223,144 @@ export function startBattle(root, hud, options) {
     if (hud.setDown) hud.setDown(false);
   }
 
+  // Capture the flag ----------------------------------------------------------
+
+  // Feet of a player who's up: us, or a teammate's last pose.
+  function positionOf(id) {
+    if (id === selfId) return down ? null : player.position;
+    if (!teammates) return null;
+    return teammates.positions().find(function (p) { return p.id === id; }) || null;
+  }
+
+  function nameOf(id) {
+    if (!net) return "You";
+    const p = net.players().find(function (other) { return other.id === id; });
+    return p ? p.name : "Someone";
+  }
+
+  // In capture the flag everyone wears their team's color.
+  function dressed(list) {
+    if (!ctf) return list;
+    return list.map(function (p) {
+      const team = ctf.teamOf(p.id);
+      if (!team) return p;
+      const color = TEAMS[team].color;
+      return Object.assign({}, p, { color: color, look: Object.assign({}, p.look || {}, { shirt: color }) });
+    });
+  }
+
+  const teamColors = { red: new THREE.Color(TEAMS.red.color), blue: new THREE.Color(TEAMS.blue.color) };
+  let respawnIn = 0;
+
+  function isRival(id) {
+    const team = ctf.teamOf(id);
+    return !!team && team !== myTeam;
+  }
+
+  // Whoever fired deals the damage: it goes through the host to the soldier hit.
+  function hitPlayer(id, amount) {
+    const hit = { to: id, a: Math.round(amount * 10) / 10, by: selfId };
+    if (sim) send("pvp", hit, id);
+    else send("pvp", hit);
+  }
+
+  // Stands in for the bugs as the weapons' targets: soldiers on the other team.
+  const rivals = {
+    hitTest: function (origin, direction, far) {
+      const hit = teammates ? teammates.hitTest(origin, direction, far, isRival) : null;
+      if (!hit) return null;
+      return { point: hit.point, distance: hit.distance, insect: { id: hit.id, color: teamColors[ctf.teamOf(hit.id)] } };
+    },
+    damage: function (target, amount) {
+      hitPlayer(target.id, amount * PVP_SCALE);
+      return "hit";
+    },
+    blast: function (point, radius, amount) {
+      if (!teammates) return;
+      teammates.positions().forEach(function (p) {
+        if (!isRival(p.id)) return;
+        const d = Math.hypot(p.x - point.x, p.y + PIECE_SIZE.figureHeight / 2 - point.y, p.z - point.z);
+        if (d <= radius) hitPlayer(p.id, amount * (1 - (d / radius) * 0.6) * PVP_SCALE);
+      });
+    }
+  };
+
+  function takeHit(hit) {
+    if (over || down || !ctf || !isRival(hit.by)) return;
+    health = Math.max(0, health - (Number(hit.a) || 0));
+    sounds.hurt();
+    player.kick(0.012, (Math.random() - 0.5) * 0.02);
+    hud.setHealth(health, MAX_HEALTH);
+    hud.hurt();
+    if (health <= 0) takenOut(hit.by);
+  }
+
+  // Out for a few seconds, dropping any flag where we fell.
+  function takenOut(by) {
+    down = true;
+    respawnIn = RESPAWN_TIME;
+    ctf.dropHere(player.position);
+    player.setDown(true);
+    gun.setEnabled(false);
+    hud.banner("You were taken out", "by " + nameOf(by));
+    if (hud.setDown) hud.setDown(true, "Back at your end in a moment…");
+    const ko = { by: by, who: selfId };
+    if (sim) {
+      send("ko", ko);
+      koSeen(ko);
+    } else {
+      send("ko", ko);
+    }
+  }
+
+  function koSeen(ko) {
+    if (ko.by !== selfId) return;
+    kills += 1;
+    hud.setKills(kills, "takedowns");
+    hud.banner("Takedown!", "You took out " + nameOf(ko.who));
+  }
+
+  function respawn() {
+    spawn = ctf.spawnSpot(myTeam);
+    getUp();
+    health = MAX_HEALTH;
+    hud.setHealth(health, MAX_HEALTH);
+    gun.refill();
+  }
+
+  function teamNoun(team) {
+    return TEAMS[team].name.replace(/s$/, "");
+  }
+
+  function onCtfChange(state, event) {
+    const team = ctf.teamOf(selfId);
+    if (team && team !== myTeam) {
+      // Placed on a team by the host after joining late.
+      myTeam = team;
+      spawn = ctf.spawnSpot(team);
+      player.teleport(spawn);
+      if (hud.setTeam) hud.setTeam(team, TEAMS[team]);
+    }
+    if (teammates && net) teammates.setRoster(dressed(net.players()), selfId);
+    if (hud.setScore) hud.setScore(state.score, myTeam);
+    if (!event) return;
+    const mine = event.t === myTeam;
+    if (event.k === "cap") {
+      if (mine) sounds.waveClear();
+      else sounds.waveStart();
+      if (event.by === selfId) hud.banner("You scored!", "+1 for the " + TEAMS[myTeam].name);
+      else if (mine) hud.banner(TEAMS[myTeam].name + " score!", nameOf(event.by) + " brought back the " + TEAMS[otherTeam(myTeam)].name + "' flag");
+      else hud.banner(TEAMS[event.t].name + " score", nameOf(event.by) + " got away with your flag");
+    } else if (event.k === "grab") {
+      sounds.thunk();
+      if (event.by === selfId && !mine) hud.banner("You've got their flag!", "Bring it back to your end of the sandbox");
+      else if (event.by === selfId) hud.banner("You picked up your flag", "Press E to put it down somewhere safer");
+      else if (mine && isRival(event.by)) hud.banner("Your flag was taken!", nameOf(event.by) + " has it. Stop them before they reach their end");
+    } else if (event.k === "drop") {
+      sounds.thunk();
+    }
+  }
+
   // Everyone the bugs can go for: us unless we're down, and teammates who are up.
   function soldiers() {
     const list = [];
@@ -251,7 +409,7 @@ export function startBattle(root, hud, options) {
     targets: targets,
     player: player,
     sounds: sounds,
-    enemies: insects,
+    enemies: ctf ? rivals : insects,
     carve: function (point) {
       const at = fromVec(point);
       if (sim) {
@@ -329,6 +487,12 @@ export function startBattle(root, hud, options) {
   hud.setFlag(FLAG_HEALTH, FLAG_HEALTH);
   hud.setKills(0);
   hud.setPlacing(placing, false);
+  if (ctf) {
+    if (hud.setTeam) hud.setTeam(myTeam, TEAMS[myTeam]);
+    if (hud.setScore) hud.setScore(ctf.state().score, myTeam);
+    hud.setKills(0, "takedowns");
+    hud.banner("You're a " + teamNoun(myTeam), "Grab the " + TEAMS[otherTeam(myTeam)].name + "' flag and bring it back to your end");
+  }
 
   const netOff = [];
   let poseTimer = 0;
@@ -350,8 +514,11 @@ export function startBattle(root, hud, options) {
   }
 
   if (net) {
-    teammates.setRoster(net.players(), net.selfId);
-    netOff.push(net.on("players", function (list) { teammates.setRoster(list, net.selfId); }));
+    teammates.setRoster(dressed(net.players()), net.selfId);
+    netOff.push(net.on("players", function (list) {
+      if (ctf) ctf.setRoster(list);
+      teammates.setRoster(dressed(list), net.selfId);
+    }));
     netOff.push(net.on("pose", teammates.setPose));
     // What teammates' weapons are doing, just for show: the damage is dealt by whoever fired.
     netOff.push(net.on("act", function (peerId, act) {
@@ -365,7 +532,27 @@ export function startBattle(root, hud, options) {
         });
       }
     }));
-    if (sim) {
+    if (ctf) {
+      ["ctf", "ctfGrab", "ctfDrop", "ctfJoin"].forEach(function (kind) {
+        on(kind, function (data, peerId) { ctf.handle(kind, data, peerId); });
+      });
+      on("pvp", function (hit) {
+        if (!hit) return;
+        if (hit.to === selfId) takeHit(hit);
+        else if (sim) send("pvp", hit, hit.to);
+      });
+      on("ko", function (ko) {
+        if (!ko) return;
+        if (sim) send("ko", ko);
+        koSeen(ko);
+      });
+      if (sim) {
+        ctf.setRoster(net.players());
+        ctf.announce();
+      } else {
+        send("ctfJoin", 1);
+      }
+    } else if (sim) {
       if (hud.setStatus) hud.setStatus("Co-op · plant the flag to start");
       on("join", function (data, peerId) {
         const p = flag.state.position;
@@ -448,8 +635,13 @@ export function startBattle(root, hud, options) {
     net.sendPose([
       round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
       state.crouching ? 1 : 0, down ? 1 : 0, weapon, state.running ? 1 : 0,
-      state.grounded || state.climbing ? 0 : 1, placing ? 1 : 0
+      state.grounded || state.climbing ? 0 : 1, placing ? 1 : carriedCode()
     ]);
+  }
+
+  function carriedCode() {
+    const team = ctf && !down ? ctf.carrying(selfId) : "";
+    return team ? TEAMS[team].code : 0;
   }
 
   function sendBugs(dt) {
@@ -503,6 +695,49 @@ export function startBattle(root, hud, options) {
   function flagMarker() {
     if (over || flagAlert <= 0 || !flag.state.standing) return null;
     return screenSpot(flag.topPoint(flagPoint));
+  }
+
+  // Our own flag gets the big marker in our team color, unless we're carrying
+  // it or the other team has it; while we carry the enemy flag, our end does
+  // and our flag drops to an arrow. The enemy flag is never marked: finding it
+  // is the game.
+  const homeSpot = new THREE.Vector3();
+  const ownFlagSpot = new THREE.Vector3();
+  let hintText = null;
+  function colored(spot, color) {
+    spot.color = color;
+    return spot;
+  }
+  function showCtf() {
+    const carried = down ? "" : ctf.carrying(selfId);
+    const rival = otherTeam(myTeam);
+    const ownCarrier = ctf.state().flags[myTeam].carrier;
+    const ownSeen = carried !== myTeam && !(ownCarrier && isRival(ownCarrier)) && ctf.flagPoint(myTeam, ownFlagSpot);
+    const ownColor = TEAMS[myTeam].color;
+    let marker = null;
+    let arrows = [];
+    if (carried === rival) {
+      marker = screenSpot(ctf.homePoint(myTeam, player.position.z, homeSpot));
+      if (ownSeen) arrows = [colored(screenSpot(ownFlagSpot), ownColor)];
+    } else if (ownSeen) {
+      marker = colored(screenSpot(ownFlagSpot), ownColor);
+    }
+    hud.setFlagMarker(marker);
+    if (hud.setTrackers) hud.setTrackers(arrows);
+    let text = "";
+    if (active && !down) {
+      const near = carried ? "" : ctf.flagNear(player.position, myTeam);
+      if (carried === rival) text = "Get the " + TEAMS[rival].name + "' flag to your end · E to drop it";
+      else if (carried) text = "Carrying your flag · E to put it down";
+      else if (near) text = "Press E to pick up your flag";
+    }
+    if (text !== hintText && hud.setHint) hud.setHint(text);
+    hintText = text;
+  }
+
+  function onCtfKey(event) {
+    if (!ctf || !active || down || event.repeat || event.key.toLowerCase() !== "e") return;
+    ctf.interact(player.position);
   }
 
   const clock = new THREE.Clock();
@@ -576,6 +811,7 @@ export function startBattle(root, hud, options) {
   document.addEventListener("pointerlockerror", onLockError);
   window.addEventListener("mousemove", onMouseMove);
   window.addEventListener("mousedown", onPlantClick);
+  window.addEventListener("keydown", onCtfKey);
   canvas.addEventListener("mousedown", onCanvasDown);
   canvas.addEventListener("contextmenu", onContextMenu);
 
@@ -622,7 +858,14 @@ export function startBattle(root, hud, options) {
       const dt = Math.min(clock.getDelta(), 0.05);
       world.update(clock.elapsedTime);
       player.update(dt);
-      if (placing && !over) {
+      if (ctf) {
+        if (down) {
+          respawnIn -= dt;
+          if (respawnIn <= 0) respawn();
+        }
+        if (active && !down) ctf.touch(player.position, dt);
+        ctf.update(dt);
+      } else if (placing && !over) {
         if (active) hud.setPlacing(true, flag.preview());
         else flag.hideGhost();
       } else if (!over && (net ? true : active)) {
@@ -655,8 +898,12 @@ export function startBattle(root, hud, options) {
       renderer.clear();
       renderer.render(world.scene, camera);
       if (!placing) gun.render(renderer);
-      if (hud.setTrackers) hud.setTrackers(trackers());
-      hud.setFlagMarker(flagMarker());
+      if (ctf) {
+        showCtf();
+      } else {
+        if (hud.setTrackers) hud.setTrackers(trackers());
+        hud.setFlagMarker(flagMarker());
+      }
     } catch (err) {
       console.error(err);
     }
@@ -679,6 +926,7 @@ export function startBattle(root, hud, options) {
       document.removeEventListener("pointerlockerror", onLockError);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mousedown", onPlantClick);
+      window.removeEventListener("keydown", onCtfKey);
       canvas.removeEventListener("mousedown", onCanvasDown);
       canvas.removeEventListener("contextmenu", onContextMenu);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -688,6 +936,7 @@ export function startBattle(root, hud, options) {
       gun.dispose();
       insects.dispose();
       flag.dispose();
+      if (ctf) ctf.dispose();
       carver.dispose();
       sounds.dispose();
       pieces.dispose();

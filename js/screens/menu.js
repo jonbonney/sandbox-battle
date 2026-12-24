@@ -4,7 +4,7 @@
   var backdrop = null;
   var backdropId = 0;
   var clockTimer = 0;
-  var SELECTABLE = ".home-tile, .home-room, .room-join-cancel, .room-join-input, .room-join-go, .party-pill, .party-arrow, .party-start, .castle-pick, .home-back, .home-panel .build-back, .coop-copy, .coop-leave, .char-swatch, .home-chip";
+  var SELECTABLE = ".home-tile, .home-room, .room-join-cancel, .room-join-input, .room-join-go, .party-pill, .party-arrow, .party-start, .castle-pick, .home-back, .home-panel .build-back, .coop-copy, .coop-leave, .char-swatch, .mode-pick, .play-pick, .battle-play, .home-chip";
   var NAME_KEY = "sandbox-battle.name";
 
   // Why a co-op room closed, shown wherever the player ends up.
@@ -35,6 +35,9 @@
     '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10l22 14-22 14z" fill="currentColor"/></svg>';
   var ICON_NEW =
     '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 10v28M10 24h28" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>';
+  var ICON_IMPORT =
+    '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8v22M15 21l9 9 9-9" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M9 32v6h30v-6" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ICON_PREV =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ICON_NEXT =
@@ -42,6 +45,28 @@
   var ICON_JOIN =
     '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M27 9h10v30H27" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>' +
     '<path d="M8 24h20M20 15l9 9-9 9" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ICON_SURVIVAL =
+    '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5l15 6v11c0 10-6.5 17.5-15 21-8.5-3.5-15-11-15-21V11z" fill="currentColor" opacity=".9"/>' +
+    '<path d="M17 24l5 5 9-10" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ICON_FLAG =
+    '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 6v38" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
+    '<path d="M15 8c6-3 10 3 16 1s7-2 9-1v17c-2-1-4-1-9 1s-10-4-16-1z" fill="currentColor" opacity=".9"/></svg>';
+  var MODES = [
+    { id: "survival", name: "Survival Co-Op", hint: "Hold your castle against waves of bugs", icon: ICON_SURVIVAL },
+    { id: "ctf", name: "Capture the Flag", hint: "PvP: steal the other team's flag and bring it home", icon: ICON_FLAG, badge: "New" }
+  ];
+  var MODE_KEY = "sandbox-battle.mode";
+  function modePick(m) {
+    return '<button type="button" class="mode-pick is-' + m.id + '" role="radio" data-mode="' + m.id + '">' +
+      '<span class="mode-pick-icon">' + m.icon + "</span>" +
+      '<span class="mode-pick-text"><span class="mode-pick-name">' + m.name +
+      (m.badge ? '<span class="mode-pick-badge">' + m.badge + "</span>" : "") + "</span>" +
+      '<span class="mode-pick-hint">' + m.hint + "</span></span></button>";
+  }
+  function playPick(id, icon, name) {
+    return '<button type="button" class="play-pick is-' + id + '" role="radio" data-play="' + id + '">' +
+      '<span class="play-pick-icon">' + icon + "</span>" + name + "</button>";
+  }
   function tile(cls, attr, icon, kicker, name, hint, key) {
     return '<button type="button" class="home-tile ' + cls + '" ' + attr + ">" +
       '<span class="home-tile-icon">' + icon + "</span>" +
@@ -94,34 +119,47 @@
       '  <h2 class="home-pane-title" id="build-pane-title">Your builds</h2>' +
       '  <div class="castle-list" data-builds role="list" aria-labelledby="build-pane-title"></div>' +
       tile("build build-new", "data-new-build", ICON_NEW, "New", "New build", "Start with an empty sandbox", "") +
+      tile("build build-new", "data-import-map", ICON_IMPORT, "Import", "Import map", "Load a map .txt file", "") +
+      '  <input type="file" accept=".txt,text/plain,application/json" data-import-file hidden>' +
+      '  <p class="home-note" data-import-status role="status" hidden></p>' +
       '  <button type="button" class="home-back" data-close-build>‹ Back</button>' +
       "</div>" +
       '<div class="home-pane battle-pane" data-pane="battle" hidden>' +
       '  <p class="home-eyebrow">Battle</p>' +
       '  <h2 class="home-pane-title" id="battle-pane-title">Pick your castle</h2>' +
-      '  <div class="battle-columns">' +
-      '    <section class="battle-col" aria-labelledby="battle-pane-title">' +
-      '      <div class="castle-list" data-castles role="listbox" aria-label="Castle"></div>' +
-      '      <p class="castle-note" data-castle-note hidden>You\'ll play on the host\'s castle.</p>' +
-      "    </section>" +
-      '    <section class="coop" data-coop aria-label="Co-op">' +
-      '      <p class="coop-title">Co-op</p>' +
-      '      <div class="coop-setup" data-coop-setup>' +
-      '        <input type="text" class="coop-code" data-coop-code maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" spellcheck="false">' +
-      '        <button type="button" class="build-back" data-coop-host>Host a room</button>' +
-      '        <button type="button" class="build-back" data-coop-join>Join</button>' +
-      "      </div>" +
-      '      <div class="coop-lobby" data-coop-lobby hidden>' +
-      '        <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
-      '        <ul class="coop-players" data-coop-players></ul>' +
-      '        <button type="button" class="build-back" data-coop-start hidden>Start match</button>' +
-      '        <p class="coop-wait" data-coop-wait hidden>Waiting for the host to start…</p>' +
-      '        <button type="button" class="coop-leave" data-coop-leave>Leave room</button>' +
-      "      </div>" +
-      '      <p class="coop-status" data-coop-status hidden></p>' +
-      "    </section>" +
-      "  </div>" +
-      '  <button type="button" class="home-back" data-close-battle>‹ Back</button>' +
+      '  <p class="battle-label">How to play</p>' +
+      '  <div class="play-row" role="radiogroup" aria-label="How to play" data-play-row>' +
+      playPick("solo", ICON_CHARACTER, "Solo") + playPick("host", ICON_NEW, "Host a room") + playPick("join", ICON_JOIN, "Join a room") +
+      '  </div>' +
+      '  <section class="coop" data-coop aria-label="Room" hidden>' +
+      '    <form class="coop-setup" data-coop-setup>' +
+      '      <input type="text" class="coop-code" data-coop-code maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" spellcheck="false">' +
+      '      <button type="submit" class="build-back" data-coop-join>Join</button>' +
+      '    </form>' +
+      '    <div class="coop-lobby" data-coop-lobby hidden>' +
+      '      <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
+      '      <ul class="coop-players" data-coop-players></ul>' +
+      '      <button type="button" class="coop-leave" data-coop-leave>Leave room</button>' +
+      '    </div>' +
+      '    <p class="coop-status" data-coop-status hidden></p>' +
+      '  </section>' +
+      '  <p class="battle-label">Game mode</p>' +
+      '  <div class="mode-row" role="radiogroup" aria-label="Game mode" data-modes>' + MODES.map(modePick).join("") + "</div>" +
+      '  <div class="battle-columns" data-castle-columns>' +
+      '    <section class="battle-col">' +
+      '      <p class="battle-label" id="official-maps-title">Official maps</p>' +
+      '      <div class="castle-list" data-castles="official" role="listbox" aria-labelledby="official-maps-title"></div>' +
+      '    </section>' +
+      '    <section class="battle-col">' +
+      '      <p class="battle-label" id="your-maps-title">Your maps</p>' +
+      '      <div class="castle-list" data-castles="own" role="listbox" aria-labelledby="your-maps-title"></div>' +
+      '    </section>' +
+      '  </div>' +
+      '  <p class="castle-note" data-castle-note hidden>You\'ll play on the host\'s castle.</p>' +
+      '  <div class="battle-actions">' +
+      '    <button type="button" class="home-back" data-close-battle>‹ Back</button>' +
+      '    <button type="button" class="battle-play" data-battle-play>' + ICON_PLAY + '<span data-battle-play-text>Play</span></button>' +
+      '  </div>' +
       "</div>" +
       "</main>" +
       '<div class="char-stage" data-char-stage hidden>' +
@@ -248,20 +286,64 @@
 
     function openBattle() {
       showPane("battle");
-      var first = battlePane.querySelector("[aria-selected='true']") || battlePane.querySelector("[data-castle-id]");
-      select(first);
+      var first = battlePane.querySelector("[data-castle-columns]:not([hidden]) [aria-selected='true']");
+      select(first || battlePane.querySelector("[data-play][aria-checked='true']"));
     }
 
-    // With nothing saved yet there's nothing to pick, so go straight to building.
-    function openBuild() {
-      if (!fillBuilds(buildPane.querySelector("[data-builds]"))) {
-        Sandbox.buildChoice = { mode: "new" };
-        Sandbox.go("build");
-        return;
+    // The game mode, remembered between visits.
+    function setMode(id) {
+      Sandbox.battleMode = id;
+      try {
+        localStorage.setItem(MODE_KEY, id);
+      } catch (err) {
+        // Not remembered.
       }
-      showPane("build");
-      select(buildPane.querySelector("[data-build-id]"));
+      var picks = battlePane.querySelectorAll("[data-mode]");
+      for (var i = 0; i < picks.length; i++) {
+        picks[i].setAttribute("aria-checked", picks[i].getAttribute("data-mode") === id ? "true" : "false");
+      }
     }
+    var savedMode = "";
+    try {
+      savedMode = localStorage.getItem(MODE_KEY) || "";
+    } catch (err) {
+      // Storage blocked.
+    }
+    setMode(MODES.some(function (m) { return m.id === savedMode; }) ? savedMode : MODES[0].id);
+    Array.prototype.forEach.call(battlePane.querySelectorAll("[data-mode]"), function (button) {
+      button.addEventListener("click", function () { setMode(button.getAttribute("data-mode")); });
+    });
+
+    // Shown even with nothing saved, so a map can be imported first.
+    function openBuild() {
+      fillBuilds(buildPane.querySelector("[data-builds]"));
+      importStatus.hidden = true;
+      showPane("build");
+      select(buildPane.querySelector("[data-build-id]") || buildPane.querySelector("[data-new-build]"));
+    }
+
+    var importStatus = buildPane.querySelector("[data-import-status]");
+    var importFile = buildPane.querySelector("[data-import-file]");
+    buildPane.querySelector("[data-import-map]").addEventListener("click", function () {
+      importFile.value = "";
+      importFile.click();
+    });
+    importFile.addEventListener("change", function () {
+      var file = importFile.files && importFile.files[0];
+      if (!file) return;
+      file.text().then(function (text) {
+        var build = Sandbox.importMap(text);
+        fillBuilds(buildPane.querySelector("[data-builds]"));
+        importStatus.textContent = "Imported \u201c" + build.name + "\u201d.";
+        importStatus.classList.remove("is-error");
+        importStatus.hidden = false;
+        select(buildPane.querySelector("[data-build-id='" + build.id + "']"));
+      }).catch(function (err) {
+        importStatus.textContent = err && err.message ? err.message : "Couldn't read that file.";
+        importStatus.classList.add("is-error");
+        importStatus.hidden = false;
+      });
+    });
 
     function openCharacter() {
       if (!shade.hidden) closeHelp();
@@ -287,16 +369,20 @@
       }
       return nodes.filter(function (node) {
         if (node.disabled || node.offsetParent === null) return false;
-        if (!node.classList.contains("char-swatch")) return true;
+        if (!isRowItem(node)) return true;
         var row = node.parentNode;
         if (row.contains(document.activeElement)) return node === document.activeElement;
         return node === (row.querySelector("[aria-checked='true']") || row.firstChild);
       });
     }
 
+    function isRowItem(node) {
+      return node.classList.contains("char-swatch") || node.classList.contains("mode-pick") || node.classList.contains("play-pick");
+    }
+
     function stepRow(by) {
       var active = document.activeElement;
-      if (!active || !active.classList.contains("char-swatch")) return false;
+      if (!active || !isRowItem(active)) return false;
       var row = Array.prototype.slice.call(active.parentNode.children);
       var next = row[(row.indexOf(active) + by + row.length) % row.length];
       select(next);
@@ -406,7 +492,7 @@
 
     var id = ++backdropId;
     var yard = root.classList.contains("home") ? root : root.querySelector(".home");
-    import("../menu/backdrop.js?v=look2").then(function (mod) {
+    import("../menu/backdrop.js?v=ctf4").then(function (mod) {
       if (id !== backdropId || !yard) return;
       backdrop = mod.startBackdrop(yard);
     }).catch(function (err) {
@@ -426,6 +512,14 @@
   function formatWhen(stamp) {
     var date = new Date(stamp || 0);
     return stamp && !isNaN(date.getTime()) ? date.toLocaleString() : "";
+  }
+
+  // The line under a castle's name in the battle list and party card.
+  function castleMetaText(c) {
+    if (!c.id) return "A keep with four towers";
+    var count = Array.isArray(c.pieces) ? c.pieces.length : 0;
+    var pieces = count === 1 ? "1 piece" : count + " pieces";
+    return c.official ? "Official map · " + pieces : pieces;
   }
 
   // The saved castles as cards, newest first. Returns how many there are.
@@ -496,7 +590,7 @@
       event.stopPropagation();
     });
 
-    var ready = import("../look.js?v=look1").then(function (mod) {
+    var ready = import("../look.js?v=look3").then(function (mod) {
       looks = mod;
       look = mod.loadLook();
       paintChip();
@@ -536,7 +630,36 @@
         row.appendChild(swatches);
         rows.appendChild(row);
       });
+      rows.appendChild(gunRow());
       refresh();
+    }
+
+    function gunRow() {
+      var row = document.createElement("div");
+      row.className = "char-row";
+      var label = document.createElement("span");
+      label.className = "char-label";
+      label.textContent = "Gun";
+      var choices = document.createElement("div");
+      choices.className = "char-swatches";
+      choices.setAttribute("role", "radiogroup");
+      choices.setAttribute("aria-label", "Gun");
+      looks.GUNS.forEach(function (gun) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "char-swatch is-gun";
+        chip.setAttribute("role", "radio");
+        chip.setAttribute("data-part", "gun");
+        chip.setAttribute("data-color", gun.id);
+        chip.textContent = gun.label;
+        chip.addEventListener("click", function () {
+          apply(Object.assign({}, look, { gun: gun.id }));
+        });
+        choices.appendChild(chip);
+      });
+      row.appendChild(label);
+      row.appendChild(choices);
+      return row;
     }
 
     function refresh() {
@@ -555,10 +678,10 @@
     }
 
     root.querySelector("[data-char-random]").addEventListener("click", function () {
-      if (looks) apply(looks.randomLook());
+      if (looks) apply(Object.assign(looks.randomLook(), { gun: look.gun }));
     });
     root.querySelector("[data-char-reset]").addEventListener("click", function () {
-      if (looks) apply(looks.DEFAULT_LOOK);
+      if (looks) apply(Object.assign({}, looks.DEFAULT_LOOK, { gun: look.gun }));
     });
 
     // The avatar stands beside the main menu, glancing toward it, and turns
@@ -613,7 +736,7 @@
       if (preview || loading) return;
       loading = true;
       ready.then(function () {
-        return import("../menu/avatar-preview.js?v=look31");
+        return import("../menu/avatar-preview.js?v=look34");
       }).then(function (mod) {
         loading = false;
         if (isOpen && !preview) {
@@ -719,9 +842,8 @@
 
 
       var c = s.choices[castleIndex(s)];
-      var pieces = Array.isArray(c.pieces) ? c.pieces.length : 0;
       castleName.textContent = c.name || "Build";
-      castleMeta.textContent = c.id ? (pieces === 1 ? "1 piece" : pieces + " pieces") : "A keep with four towers";
+      castleMeta.textContent = castleMetaText(c);
       castleCount.textContent = s.choices.length > 1 ? castleIndex(s) + 1 + " / " + s.choices.length : "";
       thumb.style.backgroundImage = "";
       Sandbox.showThumb(thumb, c.thumb);
@@ -795,27 +917,34 @@
     var net = null;
     var netOff = [];
     var handedOff = false;
-    var castleList = root.querySelector("[data-castles]");
+    var pane = root.querySelector("[data-pane='battle']");
+    var ownList = root.querySelector("[data-castles='own']");
+    var officialList = root.querySelector("[data-castles='official']");
+    var castleColumns = root.querySelector("[data-castle-columns]");
     var castleNote = root.querySelector("[data-castle-note]");
+    var coopBox = root.querySelector("[data-coop]");
     var coopSetup = root.querySelector("[data-coop-setup]");
     var coopLobby = root.querySelector("[data-coop-lobby]");
     var coopStatus = root.querySelector("[data-coop-status]");
     var codeInput = root.querySelector("[data-coop-code]");
-    var hostButton = root.querySelector("[data-coop-host]");
     var joinButton = root.querySelector("[data-coop-join]");
     var roomText = root.querySelector("[data-coop-room]");
     var copyButton = root.querySelector("[data-coop-copy]");
     var playerList = root.querySelector("[data-coop-players]");
-    var startButton = root.querySelector("[data-coop-start]");
-    var waitText = root.querySelector("[data-coop-wait]");
     var leaveButton = root.querySelector("[data-coop-leave]");
+    var playButton = root.querySelector("[data-battle-play]");
+    var playText = root.querySelector("[data-battle-play-text]");
+    var playPicks = root.querySelectorAll("[data-play]");
 
     var builds = (Sandbox.listBuilds ? Sandbox.listBuilds() : []).filter(function (b) {
       return Array.isArray(b.pieces) && b.pieces.length;
     });
-    var choices = builds.length ? builds : [{ id: "", name: "Default castle", pieces: [] }];
+    var official = Sandbox.officialMaps || [];
+    var own = builds.length ? builds : [{ id: "", name: "Default castle", pieces: [] }];
+    var choices = own.concat(official);
     var chosen = choices.some(function (b) { return b.id === Sandbox.battleBuildId; }) ? Sandbox.battleBuildId : choices[0].id;
-    choices.forEach(function (b) {
+
+    function castleCard(b) {
       var button = document.createElement("button");
       button.type = "button";
       button.className = "build-pick castle-pick has-thumb";
@@ -832,28 +961,39 @@
       name.textContent = b.name || "Build";
       var meta = document.createElement("span");
       meta.className = "build-pick-meta";
-      meta.textContent = builds.length ? (b.pieces.length === 1 ? "1 piece" : b.pieces.length + " pieces") : "A keep with four towers";
+      meta.textContent = castleMetaText(b);
       text.appendChild(name);
       text.appendChild(meta);
       button.appendChild(thumb);
       button.appendChild(text);
-      button.addEventListener("click", function () { pick(b.id); });
-      castleList.appendChild(button);
-    });
+      button.addEventListener("click", function () { choose(b.id); });
+      // A double click plays it straight away.
+      button.addEventListener("dblclick", function () { play(); });
+      return button;
+    }
+    official.forEach(function (b) { officialList.appendChild(castleCard(b)); });
+    own.forEach(function (b) { ownList.appendChild(castleCard(b)); });
 
     // Others (the main menu's party card) redraw from the same room state.
     var listeners = [];
     var players = [];
     var opening = false;
     var joining = false;
+    var starting = false;
+    // Solo, host or join: what the row of three shows as picked when not in a room.
+    var how = "solo";
     function notify() {
       listeners.forEach(function (fn) { fn(); });
+    }
+
+    function busy() {
+      return opening || joining || starting;
     }
 
     function choose(id) {
       chosen = id;
       Sandbox.battleBuildId = id || null;
-      var nodes = castleList.querySelectorAll("[data-castle-id]");
+      var nodes = pane.querySelectorAll("[data-castle-id]");
       for (var i = 0; i < nodes.length; i++) {
         nodes[i].setAttribute("aria-selected", nodes[i].getAttribute("data-castle-id") === id ? "true" : "false");
       }
@@ -861,12 +1001,37 @@
     }
     choose(chosen);
 
-    // Solo, picking a castle starts the battle. In a co-op room (or while one is
-    // opening) it only picks the castle, and the host starts the match.
-    function pick(id) {
-      choose(id);
-      if (net || hostButton.disabled) return;
-      Sandbox.go("battle");
+    // Solo, Play starts the battle; in a room the host's Play starts the match.
+    function play() {
+      if (busy()) return;
+      if (!net && how === "solo") {
+        Sandbox.go("battle");
+        return;
+      }
+      if (net && net.isHost) start();
+    }
+
+    function start() {
+      if (!net || !net.isHost || starting) return;
+      starting = true;
+      sync();
+      import("../battle/app.js?v=ctf4").then(function (mod) {
+        starting = false;
+        sync();
+        if (!net) return;
+        var castle = mod.loadCastle(chosen || null);
+        var mode = Sandbox.battleMode === "ctf" ? "ctf" : "survival";
+        net.start({
+          name: castle.name,
+          pieces: castle.pieces,
+          mode: mode,
+          teams: mode === "ctf" ? mod.assignTeams(net.players().map(function (p) { return p.id; })) : null
+        });
+      }).catch(function (err) {
+        starting = false;
+        setCoopStatus("Couldn't start. " + (err && err.message ? err.message : ""));
+        sync();
+      });
     }
 
     var invite = /[?&]room=([A-Za-z0-9]+)/.exec(location.search);
@@ -883,16 +1048,15 @@
     function setCoopStatus(text) {
       coopStatus.hidden = !text;
       coopStatus.textContent = text || "";
-      notify();
+      sync();
     }
 
     function playerName() {
       return storedName().trim().slice(0, 16) || "Soldier";
     }
 
-    function setBusy(busy) {
-      hostButton.disabled = busy;
-      joinButton.disabled = busy;
+    function setBusy() {
+      joinButton.disabled = busy();
       notify();
     }
 
@@ -913,15 +1077,24 @@
 
     function sync() {
       var inRoom = !!net;
-      coopSetup.hidden = inRoom;
+      // Out of a room that we hosted (or couldn't open), back to solo.
+      if (!inRoom && !opening && how === "host") how = "solo";
+      var guest = inRoom && !net.isHost;
+      var picked = inRoom ? (net.isHost ? "host" : "join") : opening ? "host" : joining ? "join" : how;
+      for (var i = 0; i < playPicks.length; i++) {
+        playPicks[i].setAttribute("aria-checked", playPicks[i].getAttribute("data-play") === picked ? "true" : "false");
+      }
+      coopBox.hidden = picked === "solo" && coopStatus.hidden;
+      coopSetup.hidden = inRoom || picked !== "join";
       coopLobby.hidden = !inRoom;
-      startButton.hidden = !inRoom || !net.isHost;
-      waitText.hidden = !inRoom || net.isHost;
-      castleNote.hidden = !inRoom || net.isHost;
-      castleList.hidden = inRoom && !net.isHost;
-      root.querySelector("[data-pane='battle']").classList.toggle("in-room", inRoom);
+      castleNote.hidden = !guest;
+      castleColumns.hidden = guest;
+      pane.classList.toggle("in-room", inRoom);
       if (inRoom) roomText.textContent = net.code;
-      notify();
+      playButton.disabled = busy() || guest || (!inRoom && picked !== "solo");
+      playText.textContent = starting ? "Starting…" : opening ? "Opening room…" : joining ? "Joining…" :
+        guest ? "Waiting for host" : inRoom ? "Start match" : picked === "join" ? "Join a room first" : "Play";
+      setBusy();
     }
 
     // Into the match, taking the room along.
@@ -936,7 +1109,7 @@
     function attach(session) {
       net = session;
       joining = false;
-      setBusy(false);
+      opening = false;
       setCoopStatus("");
       renderPlayers(net.players());
       netOff.push(net.on("players", renderPlayers));
@@ -960,35 +1133,39 @@
     }
 
     function loadSession() {
-      return import("../net/session.js?v=look1");
+      return import("../net/session.js?v=ctf1");
     }
 
-    hostButton.addEventListener("click", function () {
+    function host() {
+      if (net || busy()) return;
+      how = "host";
       opening = true;
-      setBusy(true);
       setCoopStatus("Opening a room…");
+      sync();
       loadSession().then(function (mod) {
         return mod.hostGame({ name: playerName(), local: local });
       }).then(function (session) {
-        opening = false;
         attach(session);
       }).catch(function (err) {
         opening = false;
-        setBusy(false);
         setCoopStatus("Couldn't open a room. " + (err && err.message ? err.message : ""));
+        sync();
       });
-    });
+    }
 
     function join() {
+      if (net || busy()) return;
       var code = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      how = "join";
       if (code.length !== 5) {
         setCoopStatus("Room codes are 5 letters and numbers.");
+        sync();
         codeInput.focus();
         return;
       }
       joining = true;
-      setBusy(true);
       setCoopStatus("Looking for room " + code + "…");
+      sync();
       loadSession().then(function (mod) {
         return mod.joinGame(code, { name: playerName(), local: local });
       }).then(function (session) {
@@ -999,36 +1176,47 @@
         off.push(session.on("closed", function (reason) {
           done();
           joining = false;
-          setBusy(false);
           setCoopStatus(Sandbox.coopClosedText[reason] || "");
+          sync();
         }));
       }).catch(function (err) {
         joining = false;
-        setBusy(false);
         setCoopStatus("Couldn't join. " + (err && err.message ? err.message : ""));
+        sync();
       });
     }
 
-    joinButton.addEventListener("click", join);
-    codeInput.addEventListener("keydown", function (event) {
-      if (event.key === "Enter") join();
+    // The row of three: Solo leaves any room, Host opens one, Join shows the code box.
+    Array.prototype.forEach.call(playPicks, function (button) {
+      button.addEventListener("click", function () {
+        var next = button.getAttribute("data-play");
+        if (busy()) return;
+        if (net && next !== "solo" && (next === "host") === net.isHost) return;
+        if (net) {
+          var old = net;
+          detach();
+          old.leave();
+        }
+        how = next;
+        setCoopStatus("");
+        sync();
+        if (next === "host") host();
+        if (next === "join") {
+          codeInput.focus({ preventScroll: true });
+          codeInput.select();
+        }
+      });
+    });
+
+    coopSetup.addEventListener("submit", function (event) {
+      event.preventDefault();
+      join();
     });
     codeInput.addEventListener("input", function () {
       codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
     });
 
-    startButton.addEventListener("click", function () {
-      if (!net || !net.isHost) return;
-      startButton.disabled = true;
-      notify();
-      import("../battle/app.js?v=look2").then(function (mod) {
-        startButton.disabled = false;
-        if (net) net.start(mod.loadCastle(chosen || null));
-      }).catch(function (err) {
-        startButton.disabled = false;
-        setCoopStatus("Couldn't start. " + (err && err.message ? err.message : ""));
-      });
-    });
+    playButton.addEventListener("click", play);
 
     leaveButton.addEventListener("click", function () {
       if (net) net.leave();
@@ -1053,6 +1241,7 @@
 
     // Typing in the co-op fields shouldn't fire menu hotkeys (Escape still leaves the field).
     codeInput.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") return;
       if (event.key === "Escape") codeInput.blur();
       event.stopPropagation();
     });
@@ -1061,9 +1250,7 @@
 
     return {
       invited: invite ? codeInput.value : "",
-      host: function () {
-        if (!net && !hostButton.disabled) hostButton.click();
-      },
+      host: host,
       state: function () {
         return {
           net: net,
@@ -1072,18 +1259,18 @@
           players: net ? players : [],
           choices: choices,
           chosen: chosen,
-          starting: startButton.disabled,
+          starting: starting,
           status: coopStatus.hidden ? "" : coopStatus.textContent
         };
       },
       onChange: function (fn) { listeners.push(fn); },
       join: function (code) {
-        if (net || joinButton.disabled) return;
+        if (net || busy()) return;
         codeInput.value = code;
         join();
       },
       choose: choose,
-      start: function () { startButton.click(); },
+      start: start,
       leave: function () { leaveButton.click(); },
       copy: copyInvite,
       dispose: function () {

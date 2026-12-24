@@ -353,15 +353,295 @@
 
 .home .battle-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+
+.home .battle-columns[hidden] {
+  display: none;
 }
 
 .home .battle-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+}
+
+.home .battle-pane .castle-list {
+  max-height: min(30vh, 250px);
+}
+
+/* Small helper headers over each part of the battle pane. */
+.home .battle-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  color: var(--home-accent);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.home .battle-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--home-line);
+}
+
+/* Solo, Host a room, Join a room. */
+.home .play-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.home .play-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 14px;
+  border: 2px solid var(--home-line);
+  border-radius: 8px;
+  background: var(--home-glass);
+  backdrop-filter: blur(14px);
+  color: #fff;
+  font: inherit;
+  font-family: "Segoe UI Black", "Arial Black", sans-serif;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.home .play-pick-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--home-red);
+}
+
+.home .play-pick-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.home .play-pick[aria-checked="true"] {
+  border-color: var(--home-red);
+  box-shadow: inset 0 0 0 1px var(--home-red);
+}
+
+.home .play-pick[aria-checked="true"] .play-pick-icon {
+  background: var(--home-red);
+  color: #fff;
+}
+
+.home .play-pick.is-selected {
+  outline: none;
+  transform: scale(1.03);
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.96);
+  color: #14170f;
+  box-shadow: 0 0 0 3px var(--home-red), 0 12px 28px rgba(0, 0, 0, 0.4);
+}
+
+/* The room under the row: a code box to join, or who's in the room. */
+.home .battle-pane .coop {
+  margin: -4px 0 18px;
+  padding: 12px 16px;
+}
+
+.home .battle-pane .coop-setup {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.home .battle-pane .coop-setup .coop-code {
+  grid-column: auto;
+  font-size: 1.1rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.home .battle-pane .coop-setup .build-back {
+  padding: 10px 28px;
+}
+
+.home .battle-pane .coop-lobby {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.home .battle-pane .coop-players {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  flex: 1;
+}
+
+.home .battle-pane .coop-status {
+  text-align: left;
+}
+
+.home .battle-pane .coop-setup:not([hidden]) + .coop-lobby[hidden] + .coop-status:not([hidden]) {
+  margin-top: 8px;
+}
+
+/* Back on the left, Play on the right. */
+.home .battle-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.home .battle-actions .home-back {
+  margin-top: 0;
+}
+
+.home .battle-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 200px;
+  justify-content: center;
+  padding: 12px 34px 12px 26px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--home-red);
+  color: #fff;
+  font: inherit;
+  font-family: "Segoe UI Black", "Arial Black", sans-serif;
+  font-size: 1.2rem;
+  box-shadow: 0 8px 22px rgba(255, 77, 61, 0.4);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.home .battle-play svg {
+  width: 22px;
+  height: 22px;
+}
+
+.home .battle-play.is-selected,
+.home .battle-play:hover:not(:disabled) {
+  outline: none;
+  transform: scale(1.05);
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 12px 28px rgba(255, 77, 61, 0.5);
+}
+
+.home .battle-play:disabled {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.6);
+  box-shadow: none;
+  cursor: default;
+}
+
+/* Game mode: two cards across the top of the battle pane. */
+.home .mode-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.home .mode-pick {
+  --mode-color: var(--home-red);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 2px solid var(--home-line);
+  border-radius: 8px;
+  background: var(--home-glass);
+  backdrop-filter: blur(14px);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.home .mode-pick.is-ctf {
+  --mode-color: #4fc3ff;
+}
+
+.home .mode-pick-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--mode-color);
+}
+
+.home .mode-pick-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
+.home .mode-pick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.home .mode-pick-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "Segoe UI Black", "Arial Black", sans-serif;
+  font-size: 1.15rem;
+}
+
+.home .mode-pick-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--home-accent);
+  color: #14170f;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.home .mode-pick-hint {
+  font-size: 0.82rem;
+  opacity: 0.75;
+}
+
+.home .mode-pick[aria-checked="true"] {
+  border-color: var(--mode-color);
+  box-shadow: inset 0 0 0 1px var(--mode-color);
+}
+
+.home .mode-pick[aria-checked="true"] .mode-pick-icon {
+  background: var(--mode-color);
+  color: #fff;
+}
+
+.home .mode-pick.is-selected {
+  outline: none;
+  transform: scale(1.02);
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.96);
+  color: #14170f;
+  box-shadow: 0 0 0 3px var(--mode-color), 0 12px 28px rgba(0, 0, 0, 0.4);
 }
 
 .home[data-view="battle"] .home-bar {
@@ -383,6 +663,29 @@
   /* Room for a scaled, ringed card; the scroll box would clip it otherwise. */
   margin: -12px -14px -12px -12px;
   padding: 12px 14px 12px 12px;
+}
+
+.home .castle-section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  color: var(--home-accent);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.home .castle-section::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--home-line);
+}
+
+.home .castle-section:first-child {
+  margin-top: 0;
 }
 
 .home .castle-list[hidden],
@@ -414,41 +717,15 @@
   opacity: 0.75;
 }
 
-/* In a co-op room a click only picks the castle, so the pick is marked. */
-.home .battle-pane.in-room .castle-pick[aria-selected="true"] {
+/* A click only picks the castle (Play starts it), so the pick is marked. */
+.home .battle-pane .castle-pick[aria-selected="true"] {
   border-color: var(--home-accent);
   box-shadow: inset 0 0 0 1px var(--home-accent);
 }
 
-.home .battle-pane.in-room .castle-pick[aria-selected="true"] .build-pick-name::after {
+.home .battle-pane .castle-pick[aria-selected="true"] .build-pick-name::after {
   content: " ✓";
   color: var(--home-accent);
-}
-
-/* Solo, a click starts the battle: a play button shows on the card in focus. */
-.home .battle-pane .castle-pick {
-  position: relative;
-}
-
-.home .battle-pane:not(.in-room) .castle-pick::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 16px;
-  width: 40px;
-  height: 40px;
-  margin-top: -20px;
-  border-radius: 50%;
-  background: var(--home-red) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6.5v11l9-5.5z' fill='%23fff'/%3E%3C/svg%3E") center / 24px no-repeat;
-  box-shadow: 0 4px 12px rgba(255, 77, 61, 0.45);
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
-}
-
-.home .battle-pane:not(.in-room) .castle-pick.is-selected::after {
-  opacity: 1;
-  transform: none;
 }
 
 .home .castle-pick.is-selected {
@@ -472,8 +749,26 @@
 
 /* Build sub-menu. */
 .home .build-pane .castle-list {
-  max-height: min(50vh, 400px);
+  max-height: min(42vh, 340px);
   margin-bottom: 2px;
+}
+
+.home .build-pane .castle-list:empty {
+  display: none;
+}
+
+.home-note {
+  margin: 0;
+  padding: 8px 14px;
+  border-left: 3px solid #6fd84a;
+  border-radius: 6px;
+  background: rgba(10, 14, 12, 0.6);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.9rem;
+}
+
+.home-note.is-error {
+  border-left-color: var(--home-red);
 }
 
 .home .coop {
@@ -675,6 +970,33 @@
   transform: scale(1.22);
   border-color: #fff;
   box-shadow: 0 0 0 3px #4fc3ff, 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.char-swatch.is-gun {
+  width: auto;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.char-swatches:has(.is-gun) {
+  gap: 6px;
+}
+
+.char-swatch.is-gun[aria-checked="true"] {
+  background: #fff;
+  color: #10161c;
+}
+
+.char-swatch.is-gun.is-selected,
+.char-swatch.is-gun:focus-visible {
+  transform: scale(1.08);
 }
 
 .char-actions {

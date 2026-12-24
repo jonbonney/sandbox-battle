@@ -65,6 +65,7 @@
         '    <button type="button" class="build-back" data-menu-resume>Resume</button>' +
         '    <button type="button" class="build-back" data-menu-save>Save</button>' +
         '    <button type="button" class="build-back" data-menu-save-exit>Save & exit</button>' +
+        '    <button type="button" class="build-back" data-menu-download>Download map</button>' +
         '    <p class="build-menu-status" data-menu-status hidden>Saved</p>' +
         '    <div data-music></div>' +
         "  </div>" +
@@ -110,10 +111,23 @@
         setMenuOpen(false);
       }
 
+      function showStatus(text) {
+        if (!status) return;
+        status.textContent = text;
+        status.hidden = false;
+      }
+
       function onSave() {
         if (!root._build) return;
         root._build.save();
-        if (status) status.hidden = false;
+        showStatus("Saved");
+      }
+
+      function onDownload() {
+        if (!root._build) return;
+        var map = root._build.exportMap();
+        Sandbox.downloadText(Sandbox.mapFilename(map.name), Sandbox.mapText(map.name, map.pieces));
+        showStatus("Map downloaded");
       }
 
       function onSaveExit() {
@@ -124,6 +138,7 @@
       resumeButton.addEventListener("click", onResume);
       root.querySelector("[data-menu-save]").addEventListener("click", onSave);
       root.querySelector("[data-menu-save-exit]").addEventListener("click", onSaveExit);
+      root.querySelector("[data-menu-download]").addEventListener("click", onDownload);
       document.addEventListener("keydown", onKey);
       var unbindMusic = Sandbox.bindMusic(root);
       root._cleanup = function () {
@@ -131,7 +146,7 @@
         unbindMusic();
       };
 
-      import("../build/app.js?v=mp31").then(function (mod) {
+      import("../build/app.js?v=mp32").then(function (mod) {
         if (id !== loadId) return;
         root._build = mod.startBuild(root);
         if (menu && !menu.hidden) root._build.setPaused(true);

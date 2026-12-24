@@ -1,8 +1,8 @@
 import { openRoom, makeCode } from "./room.js?v=mp31";
-import { loadLook, cleanLook } from "../look.js?v=look1";
+import { loadLook, cleanLook } from "../look.js?v=look3";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
-export const NET_VERSION = "mp2";
+export const NET_VERSION = "mp3";
 export const MAX_PLAYERS = 4;
 export const PLAYER_COLORS = ["#3f7de0", "#e5483b", "#3fae4f", "#f2b631"];
 const JOIN_TIMEOUT = 20000;
@@ -166,10 +166,11 @@ function createSession(room, code, isHost, options) {
         if (at >= 0) listeners[type].splice(at, 1);
       };
     },
-    // Host only: send everyone into the match on this castle.
+    // Host only: send everyone into the match on this castle, in this mode
+    // ("survival" or "ctf", with each player's team for capture the flag).
     start: function (next) {
       if (!isHost || closed) return;
-      begin({ name: next.name, pieces: next.pieces });
+      begin({ name: next.name, pieces: next.pieces, mode: next.mode || "survival", teams: next.teams || null });
       room.send("start", castle);
     },
     // [x, y, z, yaw, pitch, crouch]

@@ -1,0 +1,348 @@
+import { SANDBOX } from "../build/sandbox.js?v=mp31";
+import { createFlagModel } from "./flag.js?v=ctf1";
+
+// Capture the flag: Shovelers hold the -x end of the box, Bucketheads the +x end
+// (the short sides). Each team's flag starts somewhere along its own end.
+export const TEAMS = {
+  red: { id: "red", name: "Shovelers", color: "#e5483b", end: -1, code: 1 },
+  blue: { id: "blue", name: "Bucketheads", color: "#3f7de0", end: 1, code: 2 }
+};
+export const TEAM_IDS = ["red", "blue"];
+// How near a flag has to be to grab it, and how close to your own end a
+// carried enemy flag has to get to score.
+const REACH = 0.05;
+const CAPTURE = 0.18;
+// Spawns and flags sit this far in from the end wall, give or take the jitter.
+const END_INSET = 0.07;
+const END_JITTER = 0.05;
+const END_SPREAD = SANDBOX.depth / 2 - 0.1;
+
+export function otherTeam(team) {
+  return team === "red" ? "blue" : "red";
+}
+
+// Random, but as even as the head count allows.
+export function assignTeams(ids) {
+  const shuffled = ids.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = shuffled[i];
+    shuffled[i] = shuffled[j];
+    shuffled[j] = t;
+  }
+  const first = Math.random() < 0.5 ? "red" : "blue";
+  const teams = {};
+  shuffled.forEach(function (id, i) { teams[id] = i % 2 ? otherTeam(first) : first; });
+  return teams;
+}
+
+// options: scene, terrain, host (runs the flags and score), selfId, teams,
+// positionOf(id) -> feet {x, y, z} of a player who's up (else null),
+// send(kind, data, target), onChange(state, event).
+export function createCtf(options) {
+  const scene = options.scene;
+  const terrain = options.terrain;
+  const host = options.host;
+  const selfId = options.selfId;
+  const positionOf = options.positionOf;
+  const send = options.send || function () {};
+  const onChange = options.onChange || function () {};
+  const teams = Object.assign({}, options.teams || {});
+
+  const flags = {};
+  const models = {};
+  TEAM_IDS.forEach(function (team) {
+    flags[team] = { x: 0, y: 0, z: 0, carrier: "" };
+    const model = createFlagModel(TEAMS[team].color, true);
+    model.group.visible = false;
+    model.group.rotation.y = TEAMS[team].end > 0 ? Math.PI : 0;
+    scene.add(model.group);
+    models[team] = model;
+  });
+  const score = { red: 0, blue: 0 };
+  let time = 0;
+
+  function open(x, z) {
+    const sand = SANDBOX.sandY + 0.01;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      if (terrain.heightAt(x + Math.cos(a) * 0.03, z + Math.sin(a) * 0.03) > sand) return false;
+    }
+    return true;
+  }
+
+  // A random open spot along a team's end, facing down the box.
+  function spawnSpot(team) {
+    const end = TEAMS[team].end;
+    const edge = SANDBOX.width / 2 - END_INSET;
+    let spot = null;
+    for (let i = 0; i < 40 && !spot; i++) {
+      const x = end * (edge - Math.random() * END_JITTER);
+      const z = (Math.random() * 2 - 1) * END_SPREAD;
+      if (open(x, z)) spot = { x: x, z: z };
+    }
+    if (!spot) spot = { x: end * edge, z: (Math.random() * 2 - 1) * END_SPREAD };
+    return { x: spot.x, z: spot.z, yaw: end > 0 ? Math.PI / 2 : -Math.PI / 2 };
+  }
+
+  function placeFlag(team, x, y, z) {
+    const f = flags[team];
+    f.x = x;
+    f.z = z;
+    f.y = Number.isFinite(y) ? y : terrain.heightAt(x, z);
+    f.carrier = "";
+  }
+
+  function homeFlag(team) {
+    const spot = spawnSpot(team);
+    placeFlag(team, spot.x, null, spot.z);
+  }
+
+  function teamOf(id) {
+    return teams[id] || "";
+  }
+
+  function carrying(id) {
+    for (let i = 0; i < TEAM_IDS.length; i++) {
+      if (flags[TEAM_IDS[i]].carrier === id) return TEAM_IDS[i];
+    }
+    return "";
+  }
+
+  function round(v) {
+    return Math.round(v * 10000) / 10000;
+  }
+
+  function packed() {
+    const f = {};
+    TEAM_IDS.forEach(function (team) {
+      const flag = flags[team];
+      f[team] = [round(flag.x), round(flag.y), round(flag.z), flag.carrier];
+    });
+    return { f: f, s: [score.red, score.blue], t: teams };
+  }
+
+  // Host: tell everyone (or one late joiner) how things stand, with what just happened.
+  function broadcast(event, target) {
+    const data = packed();
+    if (event) data.e = event;
+    send("ctf", data, target);
+    if (!target) onChange(state(), event || null);
+  }
+
+  function apply(data) {
+    if (!data || !data.f) return;
+    TEAM_IDS.forEach(function (team) {
+      const f = data.f[team];
+      if (!Array.isArray(f)) return;
+      flags[team].x = f[0];
+      flags[team].y = f[1];
+      flags[team].z = f[2];
+      flags[team].carrier = f[3] || "";
+    });
+    if (Array.isArray(data.s)) {
+      score.red = data.s[0] | 0;
+      score.blue = data.s[1] | 0;
+    }
+    if (data.t) Object.keys(data.t).forEach(function (id) { teams[id] = data.t[id]; });
+    onChange(state(), data.e || null);
+  }
+
+  function state() {
+    return { flags: flags, score: score, teams: teams };
+  }
+
+  // The flag within reach of these feet, if any (nearest first).
+  function flagNear(pos, only) {
+    let best = "";
+    let bestD = REACH;
+    TEAM_IDS.forEach(function (team) {
+      const f = flags[team];
+      if (f.carrier || (only && team !== only)) return;
+      const d = Math.hypot(f.x - pos.x, f.z - pos.z);
+      if (d < bestD && Math.abs(f.y - pos.y) < 0.06) {
+        best = team;
+        bestD = d;
+      }
+    });
+    return best;
+  }
+
+  // Host side of a pickup or drop, whoever asked.
+  function grab(id, team) {
+    const f = flags[team];
+    if (!f || f.carrier || carrying(id) || !teamOf(id)) return;
+    f.carrier = id;
+    broadcast({ k: "grab", t: team, by: id });
+  }
+
+  function drop(id, at) {
+    const team = carrying(id);
+    if (!team || !Array.isArray(at)) return;
+    const limitX = SANDBOX.width / 2 - 0.02;
+    const limitZ = SANDBOX.depth / 2 - 0.02;
+    const x = Math.max(-limitX, Math.min(limitX, Number(at[0]) || 0));
+    const z = Math.max(-limitZ, Math.min(limitZ, Number(at[2]) || 0));
+    const ground = terrain.heightAt(x, z, (Number(at[1]) || 0) + 0.004);
+    placeFlag(team, x, Math.max(ground, Math.min(Number(at[1]) || ground, ground + 0.02)), z);
+    broadcast({ k: "drop", t: team, by: id });
+  }
+
+  function ask(team) {
+    if (host) grab(selfId, team);
+    else send("ctfGrab", team);
+  }
+
+  // E: put down the flag you're holding, or pick up our own at your feet.
+  function interact(pos) {
+    const at = [round(pos.x), round(pos.y), round(pos.z)];
+    const held = carrying(selfId);
+    if (held) {
+      if (held !== teamOf(selfId)) stepOff = held;
+      if (host) drop(selfId, at);
+      else send("ctfDrop", at);
+      return;
+    }
+    const team = flagNear(pos, teamOf(selfId));
+    if (team) ask(team);
+  }
+
+  // The enemy flag is grabbed just by touching it. One we just put down stays
+  // put until we step away from it.
+  let stepOff = "";
+  let askWait = 0;
+  function touch(pos, dt) {
+    askWait = Math.max(0, askWait - dt);
+    const mine = teamOf(selfId);
+    if (!mine) return;
+    const enemy = otherTeam(mine);
+    const near = flagNear(pos, enemy);
+    if (stepOff && !near) stepOff = "";
+    if (!near || stepOff || carrying(selfId) || askWait > 0) return;
+    askWait = 0.3;
+    ask(enemy);
+  }
+
+  // Knocked out while carrying: the flag falls where we went down.
+  function dropHere(pos) {
+    if (!carrying(selfId)) return;
+    const at = [round(pos.x), round(pos.y), round(pos.z)];
+    if (host) drop(selfId, at);
+    else send("ctfDrop", at);
+  }
+
+  // Host: a carried enemy flag that reaches its carrier's end scores, and goes
+  // back to its own end.
+  function checkCaptures() {
+    TEAM_IDS.forEach(function (flagTeam) {
+      const f = flags[flagTeam];
+      if (!f.carrier) return;
+      const pos = positionOf(f.carrier);
+      if (!pos) return;
+      const team = teamOf(f.carrier);
+      if (!team || team === flagTeam) return;
+      if (pos.x * TEAMS[team].end < SANDBOX.width / 2 - CAPTURE) return;
+      score[team] += 1;
+      const by = f.carrier;
+      homeFlag(flagTeam);
+      broadcast({ k: "cap", t: team, by: by });
+    });
+  }
+
+  // Host: newcomers join the smaller team; a flag whose carrier left goes home.
+  function setRoster(list) {
+    if (!host) return;
+    const ids = list.map(function (p) { return p.id; });
+    let changed = false;
+    Object.keys(teams).forEach(function (id) {
+      if (ids.indexOf(id) < 0) {
+        delete teams[id];
+        changed = true;
+      }
+    });
+    ids.forEach(function (id) {
+      if (teams[id]) return;
+      const reds = ids.filter(function (other) { return teams[other] === "red"; }).length;
+      const blues = ids.filter(function (other) { return teams[other] === "blue"; }).length;
+      teams[id] = reds === blues ? (Math.random() < 0.5 ? "red" : "blue") : reds < blues ? "red" : "blue";
+      changed = true;
+    });
+    TEAM_IDS.forEach(function (team) {
+      if (flags[team].carrier && ids.indexOf(flags[team].carrier) < 0) {
+        homeFlag(team);
+        changed = true;
+      }
+    });
+    if (changed) broadcast(null);
+  }
+
+  // Match traffic: guests ask, the host decides and tells everyone.
+  function handle(kind, data, peerId) {
+    if (kind === "ctf" && !host) apply(data);
+    else if (kind === "ctfGrab" && host) grab(peerId, data);
+    else if (kind === "ctfDrop" && host) drop(peerId, data);
+    else if (kind === "ctfJoin" && host) broadcast(null, peerId);
+  }
+
+  function update(dt) {
+    time += dt;
+    if (host) checkCaptures();
+    TEAM_IDS.forEach(function (team) {
+      const f = flags[team];
+      const model = models[team];
+      model.group.visible = !f.carrier;
+      if (f.carrier) return;
+      // Settle into a crater blown out from under it.
+      const ground = terrain.heightAt(f.x, f.z, f.y + 0.002);
+      if (ground < f.y) f.y = Math.max(ground, f.y - dt * 0.4);
+      model.group.position.set(f.x, f.y, f.z);
+      model.wave(time);
+    });
+  }
+
+  // Where a flag is right now: on the ground, or up in its carrier's hands.
+  function flagPoint(team, out) {
+    const f = flags[team];
+    if (f.carrier) {
+      const pos = positionOf(f.carrier);
+      if (!pos) return null;
+      return out.set(pos.x, pos.y + 0.03, pos.z);
+    }
+    return out.set(f.x, f.y + models[team].height, f.z);
+  }
+
+  function dispose() {
+    TEAM_IDS.forEach(function (team) {
+      const model = models[team];
+      scene.remove(model.group);
+      model.group.traverse(function (node) {
+        if (node.geometry) node.geometry.dispose();
+      });
+      model.materials.forEach(function (m) { m.dispose(); });
+    });
+  }
+
+  if (host) {
+    TEAM_IDS.forEach(homeFlag);
+  }
+
+  return {
+    state: state,
+    teamOf: teamOf,
+    carrying: carrying,
+    flagNear: flagNear,
+    spawnSpot: spawnSpot,
+    interact: interact,
+    touch: touch,
+    dropHere: dropHere,
+    setRoster: setRoster,
+    handle: handle,
+    announce: function () { if (host) broadcast(null); },
+    update: update,
+    flagPoint: flagPoint,
+    homePoint: function (team, z, out) {
+      return out.set(TEAMS[team].end * (SANDBOX.width / 2 - CAPTURE / 2), SANDBOX.sandY + 0.03, z);
+    },
+    dispose: dispose
+  };
+}

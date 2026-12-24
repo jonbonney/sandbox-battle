@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { npcParts } from "../build/npc.js?v=look1";
+import { createViewModels } from "../battle/viewmodels.js?v=arsenal4";
 
 // The player's explorer on a stand: turning slowly, or at rest facing `rest`
 // (radians; negative turns toward screen left). Drag to spin either way.
@@ -15,6 +16,20 @@ const FORMATION = [
   { x: -100, z: -80 }
 ];
 const BASE_DISTANCE = 310;
+// Arms pivot at the shoulders; facing the camera, the right arm is at -x.
+const SHOULDER_R = new THREE.Vector3(-17, 55, 0);
+const SHOULDER_L = new THREE.Vector3(17, 55, 0);
+const HAND = new THREE.Vector3(-4, -20, 2);
+const ITEM_SCALE = 90;
+// How each item is carried: arm angles (YXZ) for the right arm, and either a
+// left-arm reach toward a point along the item (in its own units) or fixed angles.
+const CARRY = {
+  mg: { right: [0.85, -1.3, 0.1], grip: -0.24 },
+  shotgun: { right: [0.85, -1.3, 0.1], grip: -0.32 },
+  ray: { right: [0.75, -1.35, 0.1], grip: -0.12 },
+  rocket: { right: [0.2, -1.75, -0.25], grip: -0.25 },
+  bat: { right: [0, -0.95, -0.15], left: [0, 0.05, -0.12] }
+};
 export function startAvatarPreview(host, look, options) {
   const opts = options || {};
   const canvas = document.createElement("canvas");
@@ -57,22 +72,35 @@ export function startAvatarPreview(host, look, options) {
 
   const geometry = new THREE.SphereGeometry(1, 24, 18);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.55 });
+  const items = createViewModels();
   let figures = [];
 
   // Everything above the collar turns with the head, pivoting at the neck.
   const NECK_Y = 60;
   const isHead = (p) => p[2] >= 64;
+  const isArm = (p) => p[2] > 26 && p[2] < 64 && Math.abs(p[1]) >= 15;
   const isEye = (p) => p[2] === 75 && p[5] === 3;
   const isShine = (p) => p[0] === "#fff8ed";
 
   const part = new THREE.Object3D();
   const toNeck = new THREE.Matrix4().makeTranslation(0, -NECK_Y, 0);
   const fromNeck = new THREE.Matrix4().makeTranslation(0, NECK_Y, 0);
+  const toShoulderR = new THREE.Matrix4().makeTranslation(-SHOULDER_R.x, -SHOULDER_R.y, -SHOULDER_R.z);
+  const toShoulderL = new THREE.Matrix4().makeTranslation(-SHOULDER_L.x, -SHOULDER_L.y, -SHOULDER_L.z);
   const turn = new THREE.Matrix4();
   const tilt = new THREE.Euler(0, 0, 0, "YXZ");
   const m = new THREE.Matrix4();
   const between = (a, b) => a + Math.random() * (b - a);
   const side = () => (Math.random() < 0.5 ? -1 : 1);
+  // An item modelled pointing down -z with +y up, turned to point along the
+  // arm (-y) with its top toward the arm's front (+z).
+  const gripTurn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(-1, 0, 0),
+    new THREE.Vector3(0, 0, 1),
+    new THREE.Vector3(0, 1, 0)
+  ));
+  const down = new THREE.Vector3(0, -1, 0);
+  const reach = new THREE.Vector3();
 
   function placePart(fig, i, closed) {
     const p = fig.parts[i];
@@ -81,7 +109,69 @@ export function startAvatarPreview(host, look, options) {
     part.scale.set(p[4] * (isShine(p) ? squash : 1), p[5] * squash, p[6]);
     part.rotation.set(0, 0, p[7] || 0);
     part.updateMatrix();
-    fig.mesh.setMatrixAt(i, isHead(p) ? m.multiplyMatrices(fig.head, part.matrix) : part.matrix);
+    let placed = part.matrix;
+    if (isHead(p)) placed = m.multiplyMatrices(fig.head, part.matrix);
+    else if (isArm(p) && p[1] < 0) placed = m.multiplyMatrices(fig.armR.matrix, toShoulderR).multiply(part.matrix);
+    else if (isArm(p)) placed = m.multiplyMatrices(fig.armL.matrix, toShoulderL).multiply(part.matrix);
+    fig.mesh.setMatrixAt(i, placed);
+  }
+
+  function arm(group, shoulder) {
+    const pivot = new THREE.Object3D();
+    pivot.position.copy(shoulder);
+    pivot.rotation.order = "YXZ";
+    group.add(pivot);
+    pivot.updateMatrix();
+    return pivot;
+  }
+
+  // Swaps the item in the right hand; the flash marker stays hidden.
+  function setItem(fig, id) {
+    if (fig.itemId === id) return;
+    if (fig.item) fig.armR.remove(fig.item);
+    fig.item = null;
+    fig.itemId = id;
+    const model = items.models[id];
+    if (!model) return;
+    const holder = new THREE.Group();
+    holder.position.copy(HAND);
+    holder.quaternion.copy(gripTurn);
+    holder.scale.setScalar(ITEM_SCALE);
+    const copy = model.group.clone();
+    copy.visible = true;
+    copy.traverse(function (node) {
+      if (node.isMesh && node.material.blending === THREE.AdditiveBlending) node.visible = false;
+      else if (node.isMesh) node.castShadow = true;
+    });
+    holder.add(copy);
+    fig.armR.add(holder);
+    fig.item = holder;
+  }
+
+  // Arms for this frame: the right carries the item with a slow breathing sway,
+  // the left reaches for its grip.
+  function poseArms(fig, t) {
+    const carry = CARRY[fig.itemId];
+    const breathe = Math.sin(t * 1.6 + fig.phase) * 0.03;
+    if (!carry) {
+      fig.armR.rotation.set(0, 0, 0);
+      fig.armL.rotation.set(0, 0, 0);
+    } else {
+      fig.armR.rotation.set(carry.right[1] + breathe, carry.right[0], carry.right[2]);
+      fig.armR.updateMatrix();
+      if (carry.left) {
+        fig.armL.rotation.set(carry.left[1] - breathe, carry.left[0], carry.left[2]);
+      } else {
+        fig.item.updateMatrix();
+        reach.set(0, 0, carry.grip).applyMatrix4(fig.item.matrix).applyMatrix4(fig.armR.matrix).sub(SHOULDER_L).normalize();
+        fig.armL.quaternion.setFromUnitVectors(down, reach);
+      }
+    }
+    fig.armR.updateMatrix();
+    fig.armL.updateMatrix();
+    for (let i = 0; i < fig.parts.length; i++) {
+      if (isArm(fig.parts[i])) placePart(fig, i, 0);
+    }
   }
 
   function makeFigure(figLook, born) {
@@ -92,10 +182,14 @@ export function startAvatarPreview(host, look, options) {
     group.add(mesh);
     scene.add(group);
     const fig = {
-      key: JSON.stringify(figLook),
+      key: lookKey(figLook),
       parts: parts,
       mesh: mesh,
       group: group,
+      armR: arm(group, SHOULDER_R),
+      armL: arm(group, SHOULDER_L),
+      item: null,
+      itemId: "",
       head: new THREE.Matrix4(),
       x: 0,
       z: 0,
@@ -118,6 +212,13 @@ export function startAvatarPreview(host, look, options) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor.needsUpdate = true;
     return fig;
+  }
+
+  // Colors only, so picking another gun swaps it in hand instead of a new figure popping in.
+  function lookKey(figLook) {
+    const colors = Object.assign({}, figLook);
+    delete colors.gun;
+    return JSON.stringify(colors);
   }
 
   function dropFigure(fig) {
@@ -159,7 +260,7 @@ export function startAvatarPreview(host, look, options) {
     const keep = figures.slice();
     const entries = list.map(function (item) { return item && item.look ? item : { look: item }; });
     const next = entries.map(function (entry, i) {
-      const k = JSON.stringify(entry.look);
+      const k = lookKey(entry.look);
       const at = keep.findIndex(function (f) { return f.key === k; });
       if (at >= 0) return keep.splice(at, 1)[0];
       return makeFigure(entry.look, figures.length || i ? now : -1);
@@ -171,6 +272,7 @@ export function startAvatarPreview(host, look, options) {
       fig.x = spot.x;
       fig.z = spot.z;
       if (fig.born === now) fig.group.position.set(fig.x, 0, fig.z);
+      setItem(fig, entries[i].look.gun || "");
       setTag(fig, entries[i].name, entries[i].badge);
     });
   }
@@ -320,6 +422,7 @@ export function startAvatarPreview(host, look, options) {
       fig.group.rotation.y = angle - (crowd ? fig.x * 0.003 : 0);
       fig.group.scale.setScalar(popScale(fig, t));
       animateIdle(fig, t, dt);
+      poseArms(fig, t);
     });
     // The camera never backs up, so nobody shrinks as the squad grows.
     // Centered on the group, which leans left once a fourth joins.
@@ -342,6 +445,7 @@ export function startAvatarPreview(host, look, options) {
       figures.forEach(dropFigure);
       geometry.dispose();
       material.dispose();
+      items.dispose();
       floor.geometry.dispose();
       floor.material.dispose();
       renderer.dispose();
