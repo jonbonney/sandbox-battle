@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX, sandHeight } from "./sandbox.js?v=mp31";
+import { SANDBOX, sandHeight } from "./sandbox.js?v=flag4";
 import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
 import { createNpcModel } from "./npc.js?v=rig1";
 import { createHutModel, HUT } from "./hut.js?v=mp31";

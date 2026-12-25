@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp31";
-import "./sand-debug.js?v=mp31";
+import "./sand-debug.js?v=flag4";
 import { addSandDetails } from "./sand-details.js";
 import { addYardGrass } from "./grass.js?v=mp31";
 import { addPlayfort } from "./playfort.js?v=mp31";

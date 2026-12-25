@@ -164,6 +164,37 @@ export function createViewModels() {
     return { group: g, base: new THREE.Vector3(0.26, -0.3, -0.5), stick: stick };
   }
 
+  // The carried flag, same shape as the flags on the ground: cloth at the top
+  // of the pole. Held across the body, pole running lower left to upper right.
+  function flagHold() {
+    const g = new THREE.Group();
+    const pole = mat("#c9ccd2", { roughness: 0.35, metalness: 0.6 });
+    const gold = mat("#e2b53c", { roughness: 0.3, metalness: 0.7 });
+    const clothMat = mat("#e5483b", { roughness: 0.8, side: THREE.DoubleSide });
+    const poleH = 0.075;
+    const clothW = 0.034;
+    const clothH = 0.022;
+    part(g, new THREE.CylinderGeometry(0.0011, 0.0013, poleH, 8), pole, 0, poleH / 2, 0);
+    part(g, new THREE.SphereGeometry(0.0022, 10, 8), gold, 0, poleH, 0);
+    const clothGeo = new THREE.PlaneGeometry(clothW, clothH, 10, 4);
+    clothGeo.translate(clothW / 2, 0, 0);
+    const cloth = new THREE.Mesh(clothGeo, clothMat);
+    cloth.position.y = poleH - clothH / 2 - 0.002;
+    cloth.rotation.y = 0.06;
+    g.add(cloth);
+    g.scale.setScalar(9);
+    g.rotation.z = -0.68;
+    g.rotation.y = -0.49;
+    return {
+      group: g,
+      base: new THREE.Vector3(-0.11, -0.27, -0.34),
+      cloth: cloth,
+      clothMat: clothMat,
+      rest: clothGeo.attributes.position.array.slice(),
+      clothW: clothW
+    };
+  }
+
   const models = {
     mg: machineGun(),
     shotgun: shotgun(),
@@ -171,6 +202,7 @@ export function createViewModels() {
     ray: rayGun(),
     bat: bat()
   };
+  const flag = flagHold();
 
   const rig = new THREE.Group();
   scene.add(rig);
@@ -178,12 +210,15 @@ export function createViewModels() {
     models[key].group.visible = false;
     rig.add(models[key].group);
   });
+  flag.group.visible = false;
+  rig.add(flag.group);
 
   return {
     scene: scene,
     camera: camera,
     rig: rig,
     models: models,
+    flag: flag,
     dispose() {
       scene.traverse(function (node) {
         if (node.geometry) node.geometry.dispose();

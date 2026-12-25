@@ -136,6 +136,15 @@
       var downText = downHint.textContent;
       var mode = "survival";
       var teamNames = { red: "Shovelers", blue: "Bucketheads" };
+      var clockText = document.createElement("span");
+      clockText.className = "ctf-clock";
+      var clockLeft = 600;
+      function paintClock() {
+        var m = Math.floor(clockLeft / 60);
+        var s = clockLeft % 60;
+        clockText.textContent = m + ":" + (s < 10 ? "0" : "") + s;
+        clockText.classList.toggle("is-low", clockLeft <= 30);
+      }
       var placingState = "";
       var bannerTimer = 0;
       var started = false;
@@ -218,6 +227,13 @@
             side.textContent = i ? score[id] + " " + teamNames[id] : teamNames[id] + " " + score[id];
             wavePill.appendChild(side);
           });
+          wavePill.appendChild(clockText);
+          paintClock();
+        },
+        // Seconds left in the match.
+        setClock: function (seconds) {
+          clockLeft = Math.max(0, Math.ceil(seconds));
+          paintClock();
         },
         setHint: function (text) {
           flagHint.hidden = !text;
@@ -276,10 +292,15 @@
         gameOver: function (stats) {
           over = true;
           menu.hidden = false;
-          title.textContent = stats.reason === "flag" ? "Flag lost!" : stats.reason === "players" ? "Squad wiped out!" : "Overrun!";
+          var ctfOver = stats.reason === "time";
+          title.textContent = ctfOver
+            ? (stats.winner === stats.team ? "You win!" : stats.winner ? "You lose!" : "Draw!")
+            : stats.reason === "flag" ? "Flag lost!" : stats.reason === "players" ? "Squad wiped out!" : "Overrun!";
           result.hidden = false;
           var why = stats.reason === "flag" ? "The bugs knocked down your flag. " : stats.reason === "players" ? "Your whole squad went down. " : "";
-          result.textContent = why + (stats.coop ? "Your squad" : "You") + " made it to wave " + stats.wave + " and squished " + stats.kills + (stats.kills === 1 ? " bug." : " bugs.");
+          result.textContent = ctfOver
+            ? "Time's up. " + teamNames.red + " " + stats.score.red + " – " + stats.score.blue + " " + teamNames.blue + "."
+            : why + (stats.coop ? "Your squad" : "You") + " made it to wave " + stats.wave + " and squished " + stats.kills + (stats.kills === 1 ? " bug." : " bugs.");
           goal.hidden = true;
           // In co-op only the host can start the next match.
           var waiting = stats.coop && !stats.host;
@@ -287,7 +308,7 @@
           status.textContent = waiting ? "Waiting for the host to try again…" : "";
           playButton.hidden = waiting;
           downHint.hidden = true;
-          playButton.textContent = "Try again";
+          playButton.textContent = ctfOver ? "Play again" : "Try again";
           banner.hidden = true;
           hud.setTrackers([]);
           hud.setFlagMarker(null);
@@ -421,7 +442,7 @@
       function syncCoop() {
         coopBox.hidden = !net;
         goal.textContent = mode === "ctf"
-          ? "Capture the flag: Shovelers (red) against Bucketheads (blue). Find the other team's flag (it isn't marked), touch it to grab it, and carry it back to your end of the sandbox to score. Press E to put a flag down, or to pick up and move your own. If you're taken out you drop what you're carrying and come back at your end."
+          ? "Capture the flag: Shovelers (red) against Bucketheads (blue). Find the other team's flag (it isn't marked), touch it to grab it, and carry it back to your end of the sandbox to score. Press E to put a flag down, or to pick up and move your own. If you're taken out you drop what you're carrying and come back at your end. The match lasts ten minutes, and the team with more captures wins."
           : net
           ? (net.isHost ? "You're the host: plant the flag to start the waves. " : "The host plants the flag. ") +
             "Bugs go after whoever is closest, and the flag. If you go down, you're back when the wave is cleared. If the flag falls or the whole squad is down, it's over."
@@ -482,7 +503,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=pk9").then(function (mod) {
+      import("../battle/app.js?v=pk19").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

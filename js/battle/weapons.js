@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=mp31";
+import { SANDBOX } from "../build/sandbox.js?v=flag4";
 import { createSounds } from "./sounds.js?v=mp31";
-import { createViewModels } from "./viewmodels.js?v=arsenal4";
+import { createViewModels } from "./viewmodels.js?v=arsenal16";
+import { FLAG_HOLD } from "./flag-hold.js?v=flag4";
 import { createEffects } from "./effects.js?v=mp31";
 
 const RANGE = 14;
@@ -108,6 +109,9 @@ export function createArsenal(options) {
   let cooldown = 0;
   let triggerHeld = false;
   let enabled = false;
+  // A flag in both hands: the weapon is put away and the pole is held up instead.
+  let holding = false;
+  let holdTime = 0;
   let recoil = 0;
   let flashTime = 0;
   let pumpTime = 0;
@@ -438,8 +442,35 @@ export function createArsenal(options) {
 
   function showModel() {
     WEAPONS.forEach(function (w, i) {
-      view.models[w.id].group.visible = i === current;
+      view.models[w.id].group.visible = !holding && i === current;
     });
+    view.flag.group.visible = holding;
+  }
+
+  // Pick up a flag of this color, or put it down again with no color.
+  function holdFlag(color) {
+    holding = !!color;
+    if (holding) {
+      view.flag.clothMat.color.set(color);
+      reloading = 0;
+      triggerHeld = false;
+      applyFlagHold();
+      view.rig.position.copy(view.flag.base);
+      view.rig.rotation.set(0, 0, 0);
+    }
+    showModel();
+  }
+
+  function waveFlag() {
+    const flag = view.flag;
+    const pos = flag.cloth.geometry.attributes.position;
+    const rest = flag.rest;
+    for (let i = 0; i < pos.count; i++) {
+      const x = rest[i * 3];
+      pos.array[i * 3 + 2] = Math.sin(holdTime * 7 - x * 180) * 0.003 * (x / flag.clothW);
+    }
+    pos.needsUpdate = true;
+    flag.cloth.geometry.computeVertexNormals();
   }
 
   function onMouseDown(event) {
@@ -483,7 +514,30 @@ export function createArsenal(options) {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("wheel", onWheel);
 
+  function applyFlagHold() {
+    const flag = view.flag;
+    flag.base.set(FLAG_HOLD.x, FLAG_HOLD.y, FLAG_HOLD.z);
+    flag.group.rotation.set(FLAG_HOLD.rotX, FLAG_HOLD.rotY, FLAG_HOLD.rotZ);
+    flag.group.scale.setScalar(FLAG_HOLD.scale);
+    flag.cloth.rotation.y = FLAG_HOLD.clothYaw;
+  }
+
   function animate(dt) {
+    if (holding) {
+      holdTime += dt;
+      applyFlagHold();
+      const motion = player.state();
+      const pace = motion.moving && motion.grounded ? (motion.running ? 1.6 : 1) : 0;
+      const base = view.flag.base;
+      view.rig.position.set(
+        base.x + Math.cos(motion.bob * 0.5) * 0.01 * pace,
+        base.y - Math.abs(Math.sin(motion.bob * 0.5)) * 0.012 * pace,
+        base.z
+      );
+      view.rig.rotation.set(0, 0, 0);
+      waveFlag();
+      return;
+    }
     const w = weapon();
     const model = view.models[w.id];
     const motion = player.state();
@@ -669,7 +723,7 @@ export function createArsenal(options) {
   onSelect(current);
 
   return {
-    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill, rearm: rearm,
+    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill, rearm: rearm, holdFlag: holdFlag,
     blastEffects: blastEffects, remoteShot: remoteShot, crumble: crumble
   };
 }

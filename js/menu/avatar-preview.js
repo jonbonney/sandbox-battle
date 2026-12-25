@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { npcParts } from "../build/npc.js?v=look1";
-import { createViewModels } from "../battle/viewmodels.js?v=arsenal4";
+import { createViewModels } from "../battle/viewmodels.js?v=arsenal16";
 
 // The player's explorer on a stand: turning slowly, or at rest facing `rest`
 // (radians; negative turns toward screen left). Drag to spin either way.

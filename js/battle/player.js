@@ -1,5 +1,5 @@
-import { PIECE_SIZE } from "../build/bucket.js?v=pk9";
-import { SANDBOX } from "../build/sandbox.js?v=mp31";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk18";
+import { SANDBOX } from "../build/sandbox.js?v=flag4";
 
 // The soldier is the same size as the NPC figure, so everything is toy scale.
 const EYE = PIECE_SIZE.figureHeight * 0.86;
@@ -104,6 +104,8 @@ export function createPlayer(camera, terrain, spawn, input) {
 
   function look(dx, dy) {
     if (!enabled || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    // Some browsers report one huge jump as pointer lock starts or resumes.
+    if (Math.abs(dx) > 300 || Math.abs(dy) > 300) return;
     yaw -= dx * LOOK_SPEED;
     pitch -= dy * LOOK_SPEED;
     pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));

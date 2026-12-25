@@ -1,17 +1,18 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk9";
-import { createTerrain } from "./terrain.js?v=pk9";
-import { createPlayer } from "./player.js?v=pk9";
-import { createArsenal } from "./weapons.js?v=ctf1";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag4";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk18";
+import { createTerrain } from "./terrain.js?v=pk18";
+import { createPlayer } from "./player.js?v=pk19";
+import { createArsenal } from "./weapons.js?v=ctf8";
 import { createSounds } from "./sounds.js?v=mp31";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp31";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk18";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk9";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=ctf1";
-import { createRemotePlayers } from "./remote-players.js?v=pk9";
-import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=bot1";
-import { createBots } from "./bots.js?v=pk9";
+import { createCarver } from "./carve.js?v=pk18";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk18";
+import { createRemotePlayers } from "./remote-players.js?v=pk18";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk18";
+import { bindFlagBattle, unbindFlagBattle, debugHoldColor } from "./flag-hold.js?v=flag4";
+import { createBots } from "./bots.js?v=pk19";
 
 export { assignTeams };
 
@@ -28,6 +29,8 @@ const SPAWN_SPACING = 0.04;
 // Capture the flag: weapons are tuned for bugs, so hits on soldiers count for more.
 const PVP_SCALE = 8;
 const RESPAWN_TIME = 3;
+// Capture the flag: the match ends after this long, and the higher score wins.
+const MATCH_TIME = 600;
 
 function disposeObject(root) {
   root.traverse(function (node) {
@@ -160,6 +163,9 @@ export function startBattle(root, hud, options) {
   let health = MAX_HEALTH;
   let kills = 0;
   let over = false;
+  // Seconds left in a capture the flag match. The host counts it down and tells the others.
+  let timeLeft = MATCH_TIME;
+  let clockShown = -1;
   // Knocked out in co-op: watching until the wave is cleared.
   let down = false;
   // Guests wait for the host to plant the flag instead.
@@ -509,6 +515,7 @@ export function startBattle(root, hud, options) {
   if (ctf) {
     if (hud.setTeam) hud.setTeam(myTeam, TEAMS[myTeam]);
     if (hud.setScore) hud.setScore(ctf.state().score, myTeam);
+    if (hud.setClock) hud.setClock(timeLeft);
     hud.setKills(0, "takedowns");
     hud.banner("You're a " + teamNoun(myTeam), "Grab the " + TEAMS[otherTeam(myTeam)].name + "' flag and bring it back to your end");
   }
@@ -606,12 +613,22 @@ export function startBattle(root, hud, options) {
         ctf.announce();
         // The holes dug so far, for someone joining partway through.
         on("craters", function (d, peerId) { send("craters", blasts, peerId); });
+        on("ctfJoin", function (d, peerId) { send("clock", timeLeft, peerId); });
       } else {
         on("bpose", function (d) { if (d) teammates.setPose(d.i, d.q); });
         on("bact", function (d) { if (d && d.s) gun.remoteShot(d.s, teammates.fired(d.i, d.s)); });
         on("craters", function (list) {
           if (!Array.isArray(list)) return;
           list.forEach(function (at) { carver.carve(toVec(at), Math.min(at[3] || CRATER_RADIUS, CRATER_RADIUS)); });
+        });
+        on("clock", function (left) {
+          if (Number.isFinite(left)) {
+            timeLeft = Math.max(0, left);
+            showClock();
+          }
+        });
+        on("over", function (d) {
+          if (d && d.reason === "time") finishCtf(d);
         });
         send("ctfJoin", 1);
         send("craters", 1);
@@ -790,15 +807,27 @@ export function startBattle(root, hud, options) {
   function gunReady() {
     return active && !placing && !down && !holding;
   }
+  bindFlagBattle({
+    hold: function (color) {
+      const carried = ctf && !down ? ctf.carrying(selfId) : "";
+      holding = !!color || !!carried;
+      gun.holdFlag(color || (carried ? TEAMS[carried].color : ""));
+      gun.setEnabled(gunReady());
+    }
+  });
   function colored(spot, color) {
     spot.color = color;
     return spot;
   }
   function showCtf() {
     const carried = down ? "" : ctf.carrying(selfId);
-    if (!!carried !== holding) {
-      holding = !!carried;
+    const shown = debugHoldColor() || carried;
+    if (!!shown !== holding) {
+      holding = !!shown;
+      gun.holdFlag(debugHoldColor() || (carried ? TEAMS[carried].color : ""));
       gun.setEnabled(gunReady());
+    } else if (debugHoldColor()) {
+      gun.holdFlag(debugHoldColor());
     }
     const rival = otherTeam(myTeam);
     const ownCarrier = ctf.state().flags[myTeam].carrier;
@@ -843,6 +872,43 @@ export function startBattle(root, hud, options) {
     if (hud.setPlaying) hud.setPlaying(active);
   }
 
+  function showClock() {
+    const left = Math.max(0, Math.ceil(timeLeft));
+    if (left === clockShown || !hud.setClock) return;
+    clockShown = left;
+    hud.setClock(left);
+  }
+
+  // Host, or solo: count the match down and keep the other players' clocks in step.
+  function tickClock(dt) {
+    if (!ctf || over || !sim || (!net && !active)) return;
+    const before = Math.ceil(timeLeft);
+    timeLeft = Math.max(0, timeLeft - dt);
+    showClock();
+    if (net && Math.ceil(timeLeft) !== before) send("clock", timeLeft);
+    if (timeLeft <= 0) finishCtf();
+  }
+
+  // Time's up: whoever has more captures wins, and a tie is a draw.
+  function finishCtf(result) {
+    if (over) return;
+    const score = ctf.state().score;
+    const info = result || {
+      reason: "time",
+      score: { red: score.red, blue: score.blue },
+      winner: score.red === score.blue ? "" : score.red > score.blue ? "red" : "blue"
+    };
+    over = true;
+    timeLeft = 0;
+    showClock();
+    if (info.winner === myTeam) sounds.waveClear();
+    else sounds.lose();
+    setActive(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    if (sim) send("over", info);
+    hud.gameOver({ reason: "time", score: info.score, winner: info.winner, team: myTeam, coop: !!net, host: sim });
+  }
+
   // `result` carries the host's wave and kill count to co-op guests.
   function lose(reason, result) {
     over = true;
@@ -876,7 +942,7 @@ export function startBattle(root, hud, options) {
   }
 
   function onMouseMove(event) {
-    if (active) player.look(event.movementX, event.movementY);
+    if (active && document.pointerLockElement === canvas) player.look(event.movementX, event.movementY);
   }
 
   function requestPlay() {
@@ -956,6 +1022,7 @@ export function startBattle(root, hud, options) {
         if (active && !down) ctf.touch(player.position, dt);
         if (bots && (net || active)) bots.update(dt);
         ctf.update(dt);
+        tickClock(dt);
       } else if (placing && !over) {
         if (active) hud.setPlacing(true, flag.preview());
         else flag.hideGhost();
@@ -987,7 +1054,7 @@ export function startBattle(root, hud, options) {
       if (!draw) return;
       renderer.clear();
       renderer.render(world.scene, camera);
-      if (!placing && !holding) gun.render(renderer);
+      if (!placing || holding) gun.render(renderer);
       if (ctf) {
         showCtf();
       } else {
@@ -1023,6 +1090,7 @@ export function startBattle(root, hud, options) {
       netOff.forEach(function (off) { off(); });
       if (teammates) teammates.dispose();
       player.dispose();
+      unbindFlagBattle();
       gun.dispose();
       insects.dispose();
       flag.dispose();

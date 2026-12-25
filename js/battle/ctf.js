@@ -1,5 +1,5 @@
-import { SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createFlagModel } from "./flag.js?v=ctf1";
+import { SANDBOX } from "../build/sandbox.js?v=flag4";
+import { createFlagModel } from "./flag.js?v=pk18";
 
 // Capture the flag: Shovelers hold the -x end of the box, Bucketheads the +x end
 // (the short sides). Each team's flag starts somewhere along its own end.

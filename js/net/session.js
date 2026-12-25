@@ -2,7 +2,7 @@ import { openRoom, makeCode } from "./room.js?v=mp31";
 import { loadLook, cleanLook } from "../look.js?v=look3";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
-export const NET_VERSION = "mp4";
+export const NET_VERSION = "mp5";
 export const MAX_PLAYERS = 4;
 export const PLAYER_COLORS = ["#3f7de0", "#e5483b", "#3fae4f", "#f2b631"];
 const JOIN_TIMEOUT = 20000;

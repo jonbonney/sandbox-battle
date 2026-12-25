@@ -606,6 +606,18 @@ body[data-screen="battle"] {
   text-underline-offset: 4px;
 }
 
+.ctf-clock {
+  margin-left: 6px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.ctf-clock.is-low {
+  color: #ff8a7d;
+}
+
 .team-chip {
   position: absolute;
   top: 66px;

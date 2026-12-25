@@ -1,4 +1,18 @@
 import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp31";
+import {
+  flagHoldSnapshot, setFlagHold, resetFlagHold, setDebugHold, debugHoldColor
+} from "../battle/flag-hold.js?v=flag4";
+
+const FLAG_SLIDERS = [
+  { key: "x", label: "Position X", min: -0.8, max: 0.8, step: 0.005 },
+  { key: "y", label: "Position Y", min: -0.8, max: 0.4, step: 0.005 },
+  { key: "z", label: "Distance", min: -0.9, max: -0.12, step: 0.005 },
+  { key: "rotX", label: "Tilt X", min: -1.6, max: 1.6, step: 0.01 },
+  { key: "rotY", label: "Turn Y", min: -3.14, max: 3.14, step: 0.01 },
+  { key: "rotZ", label: "Angle Z", min: -3.14, max: 3.14, step: 0.01 },
+  { key: "scale", label: "Scale", min: 2, max: 16, step: 0.1 },
+  { key: "clothYaw", label: "Cloth turn", min: -3.14, max: 3.14, step: 0.01 }
+];
 
 // A debug panel for dialing in the sand, toggled with the ` key.
 const SLIDERS = [
@@ -26,10 +40,12 @@ function format(value, step) {
 }
 
 function build() {
+  document.querySelectorAll(".sand-debug").forEach(function (node) { node.remove(); });
   panel = document.createElement("div");
   panel.className = "sand-debug";
   panel.hidden = true;
-  panel.innerHTML = '<div class="sand-debug-head"><strong>Sand debug</strong><span>` to close</span></div>';
+  panel.innerHTML = '<div class="sand-debug-head"><strong>Debug</strong><span>` to close</span></div>';
+  buildFlagSection();
 
   KINDS.forEach(function (group) {
     const section = document.createElement("section");
@@ -65,9 +81,13 @@ function build() {
     panel.appendChild(section);
   });
 
+  const sandHead = document.createElement("h3");
+  sandHead.textContent = "Sand";
+  panel.appendChild(sandHead);
+
   const actions = document.createElement("div");
   actions.className = "sand-debug-actions";
-  actions.innerHTML = '<button type="button" data-copy>Copy values</button><button type="button" data-reset>Reset to defaults</button>';
+  actions.innerHTML = '<button type="button" data-copy>Copy sand values</button><button type="button" data-reset>Reset sand</button>';
   actions.querySelector("[data-reset]").addEventListener("click", function () {
     resetSandTuning();
     sync();
@@ -94,6 +114,69 @@ function build() {
   document.body.appendChild(panel);
 }
 
+const flagInputs = [];
+
+function buildFlagSection() {
+  const section = document.createElement("section");
+  section.innerHTML = "<h3>Flag hold</h3><p class=\"sand-debug-note\">Start a battle, then set Hold flag to Red or Blue. The gun goes away and the first-person flag appears. Sliders move it live. Copy flag values when the pose looks right.</p>";
+  const holdRow = document.createElement("label");
+  holdRow.className = "sand-debug-row";
+  holdRow.innerHTML = '<span>Hold flag</span><select><option value="">Off</option><option value="#e5483b">Red</option><option value="#3f7de0">Blue</option></select><output></output>';
+  const holdSelect = holdRow.querySelector("select");
+  holdSelect.addEventListener("change", function () {
+    setDebugHold(holdSelect.value);
+  });
+  section.appendChild(holdRow);
+
+  FLAG_SLIDERS.forEach(function (s) {
+    const row = document.createElement("label");
+    row.className = "sand-debug-row";
+    row.innerHTML = "<span>" + s.label + '</span><input type="range"><output></output>';
+    const input = row.querySelector("input");
+    const output = row.querySelector("output");
+    input.min = s.min;
+    input.max = s.max;
+    input.step = s.step;
+    input.addEventListener("input", function () {
+      setFlagHold(s.key, Number(input.value));
+      output.textContent = format(input.value, s.step);
+    });
+    flagInputs.push({ key: s.key, input: input, output: output, step: s.step });
+    section.appendChild(row);
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "sand-debug-actions";
+  actions.innerHTML = '<button type="button" data-copy-flag>Copy flag values</button><button type="button" data-reset-flag>Reset flag</button>';
+  actions.querySelector("[data-reset-flag]").addEventListener("click", function () {
+    resetFlagHold();
+    syncFlag();
+  });
+  const copy = actions.querySelector("[data-copy-flag]");
+  copy.addEventListener("click", function () {
+    const text = JSON.stringify(flagHoldSnapshot(), null, 2);
+    const done = function () {
+      copy.textContent = "Copied!";
+      setTimeout(function () { copy.textContent = "Copy flag values"; }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { window.prompt("Flag hold values:", text); });
+    else window.prompt("Flag hold values:", text);
+  });
+  section.appendChild(actions);
+  panel.appendChild(section);
+  section._holdSelect = holdSelect;
+  panel._flagSection = section;
+}
+
+function syncFlag() {
+  const values = flagHoldSnapshot();
+  flagInputs.forEach(function (entry) {
+    entry.input.value = values[entry.key];
+    entry.output.textContent = format(values[entry.key], entry.step);
+  });
+  if (panel._flagSection) panel._flagSection._holdSelect.value = debugHoldColor();
+}
+
 function sync() {
   const tuning = getSandTuning();
   inputs.forEach(function (entry) {
@@ -101,6 +184,7 @@ function sync() {
     entry.input.value = value;
     entry.output.textContent = entry.key === "color" ? value : format(value, entry.step);
   });
+  syncFlag();
 }
 
 function toggle() {
@@ -113,11 +197,14 @@ function toggle() {
   }
 }
 
-window.addEventListener("keydown", function (event) {
+// One panel and one ` handler, even if an older cached module also loaded.
+if (window.__sandboxDebugToggle) window.removeEventListener("keydown", window.__sandboxDebugToggle);
+window.__sandboxDebugToggle = function (event) {
   if (event.key !== "`" || event.repeat) return;
   const target = event.target;
   const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA") && target.type !== "range" && target.type !== "color";
   if (typing) return;
   event.preventDefault();
   toggle();
-});
+};
+window.addEventListener("keydown", window.__sandboxDebugToggle);

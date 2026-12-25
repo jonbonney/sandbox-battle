@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { npcParts } from "../build/npc.js?v=look1";
 import { cleanLook } from "../look.js?v=look3";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk9";
-import { createViewModels } from "./viewmodels.js?v=arsenal4";
-import { createFlagModel } from "./flag.js?v=ctf1";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk18";
+import { createViewModels } from "./viewmodels.js?v=arsenal16";
+import { createFlagModel } from "./flag.js?v=pk18";
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
 const DELAY = 110;
