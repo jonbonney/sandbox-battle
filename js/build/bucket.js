@@ -4,7 +4,7 @@ import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
 import { createNpcModel } from "./npc.js?v=rig1";
 import { createHutModel, HUT } from "./hut.js?v=mp31";
 import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp31";
-import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk7";
+import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk9";
 
 const TOWER_RADIUS = 0.138;
 const TOWER_H = 0.15;

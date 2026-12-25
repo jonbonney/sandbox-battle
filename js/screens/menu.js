@@ -492,7 +492,7 @@
 
     var id = ++backdropId;
     var yard = root.classList.contains("home") ? root : root.querySelector(".home");
-    import("../menu/backdrop.js?v=pk7").then(function (mod) {
+    import("../menu/backdrop.js?v=pk9").then(function (mod) {
       if (id !== backdropId || !yard) return;
       backdrop = mod.startBackdrop(yard);
     }).catch(function (err) {
@@ -1015,7 +1015,7 @@
       if (!net || !net.isHost || starting) return;
       starting = true;
       sync();
-      import("../battle/app.js?v=pk7").then(function (mod) {
+      import("../battle/app.js?v=pk9").then(function (mod) {
         starting = false;
         sync();
         if (!net) return;
@@ -1133,7 +1133,7 @@
     }
 
     function loadSession() {
-      return import("../net/session.js?v=ctf1");
+      return import("../net/session.js?v=ctf2");
     }
 
     function host() {

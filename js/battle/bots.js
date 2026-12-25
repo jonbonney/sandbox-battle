@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk7";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk9";
 import { SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createPlayer } from "./player.js?v=pk7";
+import { createPlayer } from "./player.js?v=pk9";
 import { TEAMS, otherTeam } from "./ctf.js?v=bot1";
 
 const FIGURE = PIECE_SIZE.figureHeight;
@@ -372,12 +372,10 @@ export function createBots(options) {
     if (target && bot.visible) {
       aim = aimAt(bot, target, dt);
       // Fighting on foot: face them, strafe, and keep a comfortable distance.
-      // Carrying their flag: keep running home and only shoot what's ahead.
-      if (!carrying || angleGap(faceYaw, aim.yaw) < 0.6) {
+      // Carrying a flag leaves no hand free for the gun: just keep running home.
+      if (!carrying) {
         faceYaw = aim.yaw;
         facePitch = aim.pitch;
-      }
-      if (!carrying) {
         run = false;
         bot.strafeTime -= dt;
         if (bot.strafeTime <= 0) {
@@ -429,7 +427,7 @@ export function createBots(options) {
       bot.reloading -= dt;
       if (bot.reloading <= 0) bot.mag = bot.gun.mag;
     }
-    if (aim && bot.react <= 0 && bot.reloading <= 0 && bot.gap <= 0 && bot.cooldown <= 0 &&
+    if (aim && !carrying && bot.react <= 0 && bot.reloading <= 0 && bot.gap <= 0 && bot.cooldown <= 0 &&
         aim.dist < bot.gun.range && angleGap(bot.yaw, aim.yaw) < 0.12) {
       shoot(bot, all);
       bot.cooldown = bot.gun.interval;

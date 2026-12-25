@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { npcParts } from "../build/npc.js?v=look1";
 import { cleanLook } from "../look.js?v=look3";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk7";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk9";
 import { createViewModels } from "./viewmodels.js?v=arsenal4";
 import { createFlagModel } from "./flag.js?v=ctf1";
 

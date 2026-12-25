@@ -122,7 +122,7 @@
         unbindMusic();
       };
 
-      import("../build/app.js?v=pk7").then(function (mod) {
+      import("../build/app.js?v=pk9").then(function (mod) {
         if (id !== loadId) return;
         root._build = mod.startBuild(root);
         if (menu && !menu.hidden) root._build.setPaused(true);

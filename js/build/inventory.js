@@ -1,4 +1,4 @@
-import { PACKS, HOTBAR_KEYS, HOTBAR_SIZE, itemById, unlockedItems, unlockedPacks, loadHotbar, saveHotbar } from "./packs.js?v=pk7";
+import { PACKS, HOTBAR_KEYS, HOTBAR_SIZE, itemById, unlockedItems, unlockedPacks, loadHotbar, saveHotbar } from "./packs.js?v=pk9";
 
 // Pictures for items that don't have a CSS-drawn hotbar icon.
 const ICONS = {

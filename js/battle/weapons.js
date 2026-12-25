@@ -652,12 +652,24 @@ export function createArsenal(options) {
     report();
   }
 
+  // Back to a fresh loadout: every magazine full and the reserves topped up.
+  function rearm() {
+    WEAPONS.forEach(function (w, i) {
+      if (w.melee) return;
+      ammo[i].mag = w.magSize;
+      ammo[i].reserve = Math.max(ammo[i].reserve, w.reserve);
+    });
+    reloading = 0;
+    cooldown = 0;
+    report();
+  }
+
   showModel();
   report();
   onSelect(current);
 
   return {
-    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill,
+    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill, rearm: rearm,
     blastEffects: blastEffects, remoteShot: remoteShot, crumble: crumble
   };
 }

@@ -1,4 +1,4 @@
-import { box, free, solid } from "./box-kit.js?v=pk7";
+import { box, free, solid } from "./box-kit.js?v=pk9";
 
 // The Army Men Pack: the green plastic soldiers' bucket of gear and
 // fortifications. The front faces +z.

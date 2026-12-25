@@ -1,17 +1,17 @@
 import * as THREE from "three";
 import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk7";
-import { createTerrain } from "./terrain.js?v=pk7";
-import { createPlayer } from "./player.js?v=pk7";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk9";
+import { createTerrain } from "./terrain.js?v=pk9";
+import { createPlayer } from "./player.js?v=pk9";
 import { createArsenal } from "./weapons.js?v=ctf1";
 import { createSounds } from "./sounds.js?v=mp31";
 import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp31";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk7";
+import { createCarver } from "./carve.js?v=pk9";
 import { createFlag, FLAG_HEALTH } from "./flag.js?v=ctf1";
-import { createRemotePlayers } from "./remote-players.js?v=pk7";
+import { createRemotePlayers } from "./remote-players.js?v=pk9";
 import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=bot1";
-import { createBots } from "./bots.js?v=pk7";
+import { createBots } from "./bots.js?v=pk9";
 
 export { assignTeams };
 
@@ -223,7 +223,7 @@ export function startBattle(root, hud, options) {
     down = false;
     player.setDown(false);
     player.teleport(spawn);
-    gun.setEnabled(active && !placing);
+    gun.setEnabled(gunReady());
     if (hud.setDown) hud.setDown(false);
   }
 
@@ -343,7 +343,7 @@ export function startBattle(root, hud, options) {
     getUp();
     health = MAX_HEALTH;
     hud.setHealth(health, MAX_HEALTH);
-    gun.refill();
+    gun.rearm();
   }
 
   function teamNoun(team) {
@@ -604,10 +604,17 @@ export function startBattle(root, hud, options) {
       if (sim) {
         ctf.setRoster(net.players());
         ctf.announce();
+        // The holes dug so far, for someone joining partway through.
+        on("craters", function (d, peerId) { send("craters", blasts, peerId); });
       } else {
         on("bpose", function (d) { if (d) teammates.setPose(d.i, d.q); });
         on("bact", function (d) { if (d && d.s) gun.remoteShot(d.s, teammates.fired(d.i, d.s)); });
+        on("craters", function (list) {
+          if (!Array.isArray(list)) return;
+          list.forEach(function (at) { carver.carve(toVec(at), Math.min(at[3] || CRATER_RADIUS, CRATER_RADIUS)); });
+        });
         send("ctfJoin", 1);
+        send("craters", 1);
       }
     } else if (sim) {
       if (hud.setStatus) hud.setStatus("Co-op · plant the flag to start");
@@ -628,12 +635,6 @@ export function startBattle(root, hud, options) {
       on("bdmg", function (d) {
         if (over || !d) return;
         insects.blast(toVec(d.p), d.r, d.a);
-      });
-      on("blast", function (d, peerId) {
-        if (!d) return;
-        blasts.push(d.p);
-        remoteBlast(d.p);
-        send("blast", { p: d.p, from: peerId });
       });
     } else {
       if (hud.setStatus) hud.setStatus("Host is planting the flag…");
@@ -676,10 +677,20 @@ export function startBattle(root, hud, options) {
       on("over", function (d) {
         if (!over) lose(d.reason, d);
       });
+      send("join", 1);
+    }
+    // Rocket craters in any mode: the host digs a guest's and passes it on.
+    if (sim) {
+      on("blast", function (d, peerId) {
+        if (!d) return;
+        blasts.push(d.p);
+        remoteBlast(d.p);
+        send("blast", { p: d.p, from: peerId });
+      });
+    } else {
       on("blast", function (d) {
         if (d && d.from !== selfId) remoteBlast(d.p);
       });
-      send("join", 1);
     }
   }
 
@@ -774,12 +785,21 @@ export function startBattle(root, hud, options) {
   const homeSpot = new THREE.Vector3();
   const ownFlagSpot = new THREE.Vector3();
   let hintText = null;
+  // Both hands are on the flag pole while carrying a flag, so no shooting.
+  let holding = false;
+  function gunReady() {
+    return active && !placing && !down && !holding;
+  }
   function colored(spot, color) {
     spot.color = color;
     return spot;
   }
   function showCtf() {
     const carried = down ? "" : ctf.carrying(selfId);
+    if (!!carried !== holding) {
+      holding = !!carried;
+      gun.setEnabled(gunReady());
+    }
     const rival = otherTeam(myTeam);
     const ownCarrier = ctf.state().flags[myTeam].carrier;
     const ownSeen = carried !== myTeam && !(ownCarrier && isRival(ownCarrier)) && ctf.flagPoint(myTeam, ownFlagSpot);
@@ -818,7 +838,7 @@ export function startBattle(root, hud, options) {
   function setActive(next) {
     active = next && !over;
     player.setEnabled(active);
-    gun.setEnabled(active && !placing && !down);
+    gun.setEnabled(gunReady());
     if (over) return;
     if (hud.setPlaying) hud.setPlaying(active);
   }
@@ -842,7 +862,7 @@ export function startBattle(root, hud, options) {
     sounds.thunk();
     hud.setPlacing(false);
     hud.banner("Flag planted!", "Defend it from the bugs");
-    gun.setEnabled(active && !down);
+    gun.setEnabled(gunReady());
     const p = flag.state.position;
     send("flag", [round(p.x), round(p.y), round(p.z), flag.yaw(), flag.state.health]);
   }
@@ -967,7 +987,7 @@ export function startBattle(root, hud, options) {
       if (!draw) return;
       renderer.clear();
       renderer.render(world.scene, camera);
-      if (!placing) gun.render(renderer);
+      if (!placing && !holding) gun.render(renderer);
       if (ctf) {
         showCtf();
       } else {
