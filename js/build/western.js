@@ -1,4 +1,4 @@
-import { box, free, solid } from "./box-kit.js?v=pk5";
+import { box, free, solid } from "./box-kit.js?v=pk7";
 
 // The Wild West Pack: a dime-store cowboy set of painted wood and tin. The
 // front faces +z.

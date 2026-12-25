@@ -482,7 +482,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=pk5").then(function (mod) {
+      import("../battle/app.js?v=pk7").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

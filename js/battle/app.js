@@ -1,17 +1,17 @@
 import * as THREE from "three";
 import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk5";
-import { createTerrain } from "./terrain.js?v=pk5";
-import { createPlayer } from "./player.js?v=pk5";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk7";
+import { createTerrain } from "./terrain.js?v=pk7";
+import { createPlayer } from "./player.js?v=pk7";
 import { createArsenal } from "./weapons.js?v=ctf1";
 import { createSounds } from "./sounds.js?v=mp31";
 import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=mp31";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk5";
+import { createCarver } from "./carve.js?v=pk7";
 import { createFlag, FLAG_HEALTH } from "./flag.js?v=ctf1";
-import { createRemotePlayers } from "./remote-players.js?v=pk5";
+import { createRemotePlayers } from "./remote-players.js?v=pk7";
 import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=bot1";
-import { createBots } from "./bots.js?v=pk5";
+import { createBots } from "./bots.js?v=pk7";
 
 export { assignTeams };
 

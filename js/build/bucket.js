@@ -4,7 +4,7 @@ import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
 import { createNpcModel } from "./npc.js?v=rig1";
 import { createHutModel, HUT } from "./hut.js?v=mp31";
 import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp31";
-import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk6";
+import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk7";
 
 const TOWER_RADIUS = 0.138;
 const TOWER_H = 0.15;
@@ -399,7 +399,8 @@ export function createSandTools(options) {
     const tool = tools[record.type];
     if (!tool) return;
     const piece = tool.create(tool.material || sandMaterial, true, record.type === "bridge" ? record : record.height);
-    const offset = tool.prop ? 0 : sandPieces.length * 0.00035;
+    // Kept tiny: the battle terrain doesn't know about it, so feet would sink.
+    const offset = tool.prop ? 0 : (sandPieces.length % 8) * 0.00035;
     piece.position.set(record.x, placementY(record.type, record.x, record.z, record.lift) + offset, record.z);
     if (record.yaw) piece.rotation.y = record.yaw;
     piece.userData.record = record;

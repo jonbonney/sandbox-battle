@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk5";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk7";
 import { SANDBOX } from "../build/sandbox.js?v=mp31";
-import { createPlayer } from "./player.js?v=pk5";
+import { createPlayer } from "./player.js?v=pk7";
 import { TEAMS, otherTeam } from "./ctf.js?v=bot1";
 
 const FIGURE = PIECE_SIZE.figureHeight;

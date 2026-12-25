@@ -1,4 +1,4 @@
-import { PIECE_SIZE } from "../build/bucket.js?v=pk5";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk7";
 import { SANDBOX } from "../build/sandbox.js?v=mp31";
 
 // The soldier is the same size as the NPC figure, so everything is toy scale.

@@ -1,4 +1,4 @@
-import { box } from "./box-kit.js?v=pk5";
+import { box } from "./box-kit.js?v=pk7";
 
 // The Dungeon Pack: a grey plastic castle playset. The front faces +z.
 

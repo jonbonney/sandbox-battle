@@ -1,4 +1,4 @@
-import { box, free, solid } from "./box-kit.js?v=pk5";
+import { box, free, solid } from "./box-kit.js?v=pk7";
 
 // The Space Invaders Pack: tin flying saucers and glow-in-the-dark plastic.
 // The front faces +z.

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { DUNGEON_TYPES, dungeonParts } from "./dungeon.js?v=pk5";
-import { WESTERN_TYPES, westernParts } from "./western.js?v=pk6";
-import { SPACE_TYPES, spaceParts } from "./space.js?v=pk5";
-import { ARMY_TYPES, armyParts } from "./army.js?v=pk5";
+import { DUNGEON_TYPES, dungeonParts } from "./dungeon.js?v=pk7";
+import { WESTERN_TYPES, westernParts } from "./western.js?v=pk7";
+import { SPACE_TYPES, spaceParts } from "./space.js?v=pk7";
+import { ARMY_TYPES, armyParts } from "./army.js?v=pk7";
 
 // Every themed pack piece is a list of parts (see box-kit.js). This merges the
 // packs and turns parts into meshes; terrain.js reads the same parts for
