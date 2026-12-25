@@ -1,0 +1,198 @@
+import * as THREE from "three";
+import { DUNGEON_TYPES, dungeonParts } from "./dungeon.js?v=pk5";
+import { WESTERN_TYPES, westernParts } from "./western.js?v=pk6";
+import { SPACE_TYPES, spaceParts } from "./space.js?v=pk5";
+import { ARMY_TYPES, armyParts } from "./army.js?v=pk5";
+
+// Every themed pack piece is a list of parts (see box-kit.js). This merges the
+// packs and turns parts into meshes; terrain.js reads the same parts for
+// collision.
+
+export const BOX_TYPES = [].concat(DUNGEON_TYPES, WESTERN_TYPES, SPACE_TYPES, ARMY_TYPES);
+
+const merged = {};
+
+export function boxParts(inset) {
+  if (merged[inset]) return merged[inset];
+  merged[inset] = Object.assign({}, dungeonParts(inset), westernParts(inset), spaceParts(inset), armyParts(inset));
+  return merged[inset];
+}
+
+// Half extents of a piece's solid parts, for settling it on uneven sand.
+export function boxFootprint(type, inset) {
+  let hx = 0.01;
+  let hz = 0.01;
+  (boxParts(inset)[type] || []).forEach(function (part) {
+    if (!part.b || !part.solid) return;
+    hx = Math.max(hx, Math.abs(part.b[0]), Math.abs(part.b[1]));
+    hz = Math.max(hz, Math.abs(part.b[4]), Math.abs(part.b[5]));
+  });
+  return { hx: hx, hz: hz };
+}
+
+const COLORS = {
+  stone: "#a7a9b3",
+  stoneDark: "#7f828e",
+  slit: "#2b2c33",
+  iron: "#3c3f47",
+  cloth: "#c8342b",
+  gold: { color: "#e2b23c", metalness: 0.45, roughness: 0.35 },
+  bone: "#ece3cf",
+  wood: "#93602f",
+  woodDark: "#6b4423",
+  flame: { color: "#ff9a2e", emissive: "#ff7a1a", emissiveIntensity: 1.2 },
+  flameCore: { color: "#fff1a8", emissive: "#ffe27a", emissiveIntensity: 1.4 },
+
+  woodRed: "#b5532f",
+  woodTan: "#d9a66b",
+  roof: "#6b4a2e",
+  sign: "#2f2218",
+  yellow: "#f2c14e",
+  glassDark: { color: "#33404a", roughness: 0.2 },
+  cactus: "#4f9a3c",
+  pink: "#f27fa5",
+  canvas: "#efe6cf",
+  hay: "#e3c25a",
+  twine: "#9b7a3a",
+  rock: "#a07b58",
+  rockDark: "#84644a",
+  adobe: "#e0c29a",
+  storeBlue: "#6f8fb0",
+  brick: "#9c4a35",
+  shadow: { color: "#1d1712", roughness: 1 },
+  lamp: { color: "#ffe6a0", emissive: "#ffcf6a", emissiveIntensity: 1.1 },
+
+  silver: { color: "#c9d1dc", metalness: 0.55, roughness: 0.3 },
+  metal: { color: "#9aa3ad", metalness: 0.5, roughness: 0.4 },
+  metalDark: { color: "#4a5059", metalness: 0.4, roughness: 0.5 },
+  hull: "#eef2f6",
+  red: "#e5483b",
+  purple: "#7c4dd6",
+  alien: "#62d64f",
+  alienDark: "#1f4a1a",
+  moon: "#b9b4c7",
+  moonDark: "#8f89a3",
+  glowGreen: { color: "#9dff8a", emissive: "#5dff4a", emissiveIntensity: 1.1 },
+  glowYellow: { color: "#fff1a0", emissive: "#ffe066", emissiveIntensity: 1.1 },
+  glowBlue: { color: "#bff1ff", emissive: "#6fdcff", emissiveIntensity: 0.9 },
+  glowPurple: { color: "#dcb8ff", emissive: "#b27cff", emissiveIntensity: 1.1 },
+  glass: { color: "#8fe3ff", emissive: "#3aa9d6", emissiveIntensity: 0.25, roughness: 0.1, transparent: true, opacity: 0.55, depthWrite: false },
+  pod: { color: "#a6ff94", emissive: "#4fe03a", emissiveIntensity: 0.6, transparent: true, opacity: 0.72, depthWrite: false },
+  beam: { color: "#b8ff9e", emissive: "#7dff6a", emissiveIntensity: 0.8, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide },
+
+  armyGreen: "#5f7f3a",
+  armyDark: "#4a6630",
+  armyCanvas: "#7d8a4c",
+  sandbag: "#c9b27a",
+  concrete: "#8d927c",
+  wire: { color: "#8a8f96", metalness: 0.6, roughness: 0.4 },
+  rust: { color: "#6e5a4a", metalness: 0.3, roughness: 0.7 },
+  tire: "#2a2a2a",
+  seat: "#4b4030",
+  white: "#f4f1e8"
+};
+
+// A flat five-pointed star facing +z, one unit across.
+function starGeometry() {
+  const star = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 0.2 : 0.5;
+    const a = (i / 10) * Math.PI * 2;
+    if (i) star.lineTo(Math.sin(a) * r, Math.cos(a) * r);
+    else star.moveTo(Math.sin(a) * r, Math.cos(a) * r);
+  }
+  return new THREE.ShapeGeometry(star);
+}
+
+function geometryFor(shape, top) {
+  switch (shape) {
+    case "cyl": return new THREE.CylinderGeometry(0.5 * (top === undefined ? 1 : top), 0.5, 1, 20);
+    case "cone": return new THREE.ConeGeometry(0.5, 1, 20);
+    case "sphere": return new THREE.SphereGeometry(0.5, 18, 12);
+    case "dome": return new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    case "torus": return new THREE.TorusGeometry(0.5, top === undefined ? 0.035 : top, 6, 20);
+    case "prism": return new THREE.CylinderGeometry(0.5, 0.5, 1, 3);
+    case "star": return starGeometry();
+    default: return new THREE.BoxGeometry(1, 1, 1);
+  }
+}
+
+export function createBoxModels(inset) {
+  const parts = boxParts(inset);
+  const geometries = {};
+  function geometry(shape, top) {
+    const key = (shape || "box") + ":" + (top === undefined ? "" : top);
+    if (!geometries[key]) geometries[key] = geometryFor(shape, top);
+    return geometries[key];
+  }
+
+  // Real colours, and see-through copies of them for the placement ghost.
+  const palette = {};
+  const ghosts = {};
+  Object.keys(COLORS).forEach(function (name) {
+    const spec = typeof COLORS[name] === "string" ? { color: COLORS[name] } : COLORS[name];
+    palette[name] = new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.55, metalness: 0.02 }, spec));
+    ghosts[name] = palette[name].clone();
+    ghosts[name].setValues({ transparent: true, opacity: Math.min(0.55, spec.opacity || 1), depthWrite: false });
+  });
+  // Stand-ins handed to create(): which set of colours to build with.
+  const material = new THREE.MeshStandardMaterial();
+  const previewMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.55, depthWrite: false });
+
+  function flicker(mesh, seed) {
+    const base = mesh.scale.clone();
+    mesh.onBeforeRender = function () {
+      const t = performance.now() / 1000;
+      const k = 1 + 0.12 * Math.sin(t * 11 + seed) + 0.06 * Math.sin(t * 23 + seed * 2);
+      mesh.scale.set(base.x * (1.5 - k * 0.5), base.y * k, base.z * (1.5 - k * 0.5));
+      mesh.updateMatrix();
+      mesh.matrixWorld.multiplyMatrices(mesh.parent.matrixWorld, mesh.matrix);
+    };
+  }
+
+  function create(type, use, shadow) {
+    const group = new THREE.Group();
+    const list = parts[type] || [];
+    list.forEach(function (part, i) {
+      if (!part.m) return;
+      const mat = use === material ? palette[part.m] : use === previewMaterial ? ghosts[part.m] : use;
+      const shape = part.shape || "box";
+      const mesh = new THREE.Mesh(geometry(shape, part.top), mat);
+      if (part.b) {
+        const b = part.b;
+        mesh.scale.set(b[1] - b[0], b[3] - b[2], b[5] - b[4]);
+        mesh.position.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
+        if (shape === "dome") {
+          mesh.scale.y *= 2;
+          mesh.position.y = b[2];
+        }
+        if (part.turn) mesh.rotation.y = part.turn;
+      } else {
+        mesh.scale.set(part.size[0], part.size[1], part.size[2]);
+        mesh.position.set(part.at[0], part.at[1], part.at[2]);
+        mesh.rotation.set(part.rot[0], part.rot[1], part.rot[2]);
+      }
+      const clear = mat && mat.transparent;
+      mesh.castShadow = shadow && !clear;
+      mesh.receiveShadow = shadow && !clear;
+      if (part.flame) flicker(mesh, i * 1.7);
+      group.add(mesh);
+    });
+    return group;
+  }
+
+  return {
+    material,
+    previewMaterial,
+    create,
+    dispose() {
+      Object.keys(geometries).forEach((k) => geometries[k].dispose());
+      Object.keys(palette).forEach(function (k) {
+        palette[k].dispose();
+        ghosts[k].dispose();
+      });
+      material.dispose();
+      previewMaterial.dispose();
+    }
+  };
+}

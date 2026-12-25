@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=mp31";
 import { createFlyCamera } from "./fly-camera.js?v=mp31";
-import { createSandTools } from "./bucket.js?v=mp31";
+import { createSandTools } from "./bucket.js?v=pk5";
+import { createInventory } from "./inventory.js?v=pk5";
 
 const THUMB_WIDTH = 320;
 const THUMB_HEIGHT = 180;
@@ -45,15 +46,7 @@ export function startBuild(root) {
     hillMaterial: world.hillMaterial,
     hillPreviewMaterial: world.hillPreviewMaterial,
     refreshSandContact: world.refreshSandContact,
-    fly: fly,
-    towerButton: root.querySelector("[data-tool='tower']"),
-    wallButton: root.querySelector("[data-tool='wall']"),
-    rampButton: root.querySelector("[data-tool='ramp']"),
-    hillButton: root.querySelector("[data-tool='hill']"),
-    fenceButton: root.querySelector("[data-tool='fence']"),
-    npcButton: root.querySelector("[data-tool='npc']"),
-    hutButton: root.querySelector("[data-tool='hut']"),
-    bridgeButton: root.querySelector("[data-tool='bridge']")
+    fly: fly
   });
   const clock = new THREE.Clock();
   const choice = window.Sandbox && window.Sandbox.buildChoice;
@@ -61,6 +54,17 @@ export function startBuild(root) {
   let frame = 0;
   let running = true;
   let paused = false;
+  // The inventory is open: the camera and tools wait.
+  let browsing = false;
+  const inventory = createInventory({
+    root: root,
+    tools: tools,
+    canvas: canvas,
+    onPause: function (next) {
+      browsing = next;
+      tools.setPaused(paused || browsing);
+    }
+  });
 
   function loadCastle() {
     if (!buildId || !window.Sandbox || !window.Sandbox.getBuild) return;
@@ -151,31 +155,13 @@ export function startBuild(root) {
     try {
       const dt = Math.min(clock.getDelta(), 0.05);
       world.update(clock.elapsedTime);
-      if (!paused) {
+      if (!paused && !browsing) {
         fly.update(dt);
         tools.update();
       }
       syncHistoryButtons();
-      const equipped = tools.equippedName();
-      if (equipped === "tower") {
-        setHint("Tower ready · click or drag on the sand · right-drag to look · 1 put away");
-      } else if (equipped === "wall") {
-        setHint("Wall ready · click or drag on the sand · right-drag to look · 2 put away");
-      } else if (equipped === "ramp") {
-        setHint("Ramp ready · slopes up away from you to wall height · 3 put away");
-      } else if (equipped === "hill") {
-        setHint("Hill ready · scroll to change height · click or drag on the sand · 4 put away");
-      } else if (equipped === "fence") {
-        setHint("Fence ready · R rotates 45° · click to place or drag along the fence to extend · 5 put away");
-      } else if (equipped === "npc") {
-        setHint("NPC ready · click to place a standing figure · R rotates 45° · 6 put away");
-      } else if (equipped === "hut") {
-        setHint("Hut ready · door faces you · R rotates 45° · click to place · 7 put away");
-      } else if (equipped === "bridge") {
-        setHint("Bridge ready · drag from one spot to another to span it · ends land on towers, walls and hills · 8 put away");
-      } else {
-        setHint(defaultHint);
-      }
+      inventory.sync();
+      setHint(inventory.hint() || defaultHint);
       renderer.render(world.scene, camera);
     } catch (err) {
       console.error(err);
@@ -187,7 +173,12 @@ export function startBuild(root) {
   return {
     setPaused: function (next) {
       paused = !!next;
-      tools.setPaused(paused);
+      inventory.setBlocked(paused);
+      tools.setPaused(paused || browsing);
+    },
+    // Esc: close the inventory if it's open (true if it was).
+    closeInventory: function () {
+      return inventory.close();
     },
     save: saveCastle,
     // What's in the sandbox right now (saved or not), for a map file.
@@ -201,6 +192,7 @@ export function startBuild(root) {
       observer.disconnect();
       if (undoButton) undoButton.removeEventListener("click", onUndo);
       if (redoButton) redoButton.removeEventListener("click", onRedo);
+      inventory.dispose();
       fly.dispose();
       tools.dispose();
       disposeObject(world.scene);

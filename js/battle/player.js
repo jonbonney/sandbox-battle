@@ -1,4 +1,4 @@
-import { PIECE_SIZE } from "../build/bucket.js?v=mp31";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk5";
 import { SANDBOX } from "../build/sandbox.js?v=mp31";
 
 // The soldier is the same size as the NPC figure, so everything is toy scale.
@@ -19,8 +19,9 @@ const LOOK_SPEED = 0.0022;
 const PITCH_LIMIT = 1.5;
 const RING = 8;
 
-export function createPlayer(camera, terrain, spawn) {
-  const keys = Object.create(null);
+// input: a keys object to drive the soldier from code (a bot) instead of the keyboard.
+export function createPlayer(camera, terrain, spawn, input) {
+  const keys = input || Object.create(null);
   const pos = { x: spawn.x, y: 0, z: spawn.z };
   let yaw = spawn.yaw || 0;
   let pitch = 0;
@@ -95,15 +96,22 @@ export function createPlayer(camera, terrain, spawn) {
     for (const key in keys) keys[key] = false;
   }
 
-  window.addEventListener("keydown", onKeyDown);
-  window.addEventListener("keyup", onKeyUp);
-  window.addEventListener("blur", clearKeys);
+  if (!input) {
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearKeys);
+  }
 
   function look(dx, dy) {
     if (!enabled || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
     yaw -= dx * LOOK_SPEED;
     pitch -= dy * LOOK_SPEED;
     pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
+  }
+
+  function face(nextYaw, nextPitch) {
+    yaw = nextYaw;
+    pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, nextPitch));
   }
 
   function kick(up, side) {
@@ -218,10 +226,11 @@ export function createPlayer(camera, terrain, spawn) {
   }
 
   function dispose() {
+    if (input) return;
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", clearKeys);
   }
 
-  return { update: update, look: look, kick: kick, setEnabled: setEnabled, setDown: setDown, teleport: teleport, state: state, dispose: dispose, position: pos };
+  return { update: update, look: look, face: face, kick: kick, setEnabled: setEnabled, setDown: setDown, teleport: teleport, state: state, dispose: dispose, position: pos };
 }

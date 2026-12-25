@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=mp31";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk5";
 
 // Packed sand pieces become voxel grids the first time a blast or shot reaches them.
 // Holes are subtracted from the grid and the mesh is rebuilt from it, so the

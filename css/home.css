@@ -368,7 +368,8 @@
 }
 
 .home .battle-pane .castle-list {
-  max-height: min(30vh, 250px);
+  /* Fill the height left under the pickers, keeping Play on screen. */
+  max-height: clamp(200px, calc(100vh - 500px), 380px);
 }
 
 /* Small helper headers over each part of the battle pane. */
@@ -663,6 +664,17 @@
   /* Room for a scaled, ringed card; the scroll box would clip it otherwise. */
   margin: -12px -14px -12px -12px;
   padding: 12px 14px 12px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--home-accent) 65%, transparent) rgba(255, 255, 255, 0.07);
+}
+
+.home .castle-list:hover {
+  scrollbar-color: var(--home-accent) rgba(255, 255, 255, 0.1);
+}
+
+/* Keep cards full size; the list scrolls once they no longer fit. */
+.home .castle-list > * {
+  flex-shrink: 0;
 }
 
 .home .castle-section {

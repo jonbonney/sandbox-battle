@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { npcParts } from "../build/npc.js?v=look1";
 import { cleanLook } from "../look.js?v=look3";
-import { PIECE_SIZE } from "../build/bucket.js?v=mp31";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk5";
 import { createViewModels } from "./viewmodels.js?v=arsenal4";
 import { createFlagModel } from "./flag.js?v=ctf1";
 
@@ -237,6 +237,7 @@ export function createRemotePlayers(options) {
 
     const tag = nameTag(info.name, info.color);
     tag.position.y = TAG_HEIGHT;
+    tag.visible = !info.hideTag;
     group.add(tag);
     const flash = new THREE.Sprite(flashFire);
     flash.scale.setScalar(FLASH_SIZE);
@@ -267,7 +268,8 @@ export function createRemotePlayers(options) {
     avatars.delete(id);
   }
 
-  // Who's in the match (everyone but us). Rebuilds an avatar whose name or color changed.
+  // Who's in the match (everyone but us), each with hideTag to go without a name
+  // over their head. Rebuilds an avatar whose name or color changed.
   function setRoster(list, selfId) {
     roster.clear();
     list.forEach(function (p) { if (p.id !== selfId) roster.set(p.id, p); });
@@ -275,6 +277,7 @@ export function createRemotePlayers(options) {
       const info = roster.get(id);
       const avatar = avatars.get(id);
       if (!info || info.name !== avatar.name || info.color !== avatar.color || JSON.stringify(info.look || null) !== avatar.look) remove(id);
+      else avatar.tag.visible = !info.hideTag;
     });
   }
 

@@ -4,6 +4,7 @@ import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
 import { createNpcModel } from "./npc.js?v=rig1";
 import { createHutModel, HUT } from "./hut.js?v=mp31";
 import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp31";
+import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk6";
 
 const TOWER_RADIUS = 0.138;
 const TOWER_H = 0.15;
@@ -72,7 +73,9 @@ export function createSandTools(options) {
   const npc = createNpcModel(FIGURE_HEIGHT);
   const hut = createHutModel(SAND_INSET);
   const bridge = createBridgeModel(SAND_INSET);
+  const boxModels = createBoxModels(SAND_INSET);
   let npcTurn = 0;
+  let boxTurn = 0;
   let hutTurn = 0;
   let bridgeStart = null;
   let bridgeEnd = null;
@@ -270,44 +273,34 @@ export function createSandTools(options) {
 
   const tools = {
     tower: {
-      key: "1",
       label: "Tower",
       radius: TOWER_RADIUS,
       drag: 0.08,
-      button: options.towerButton,
       create: createTower
     },
     wall: {
-      key: "2",
       label: "Wall",
       radius: WALL_RADIUS,
       drag: 0.055,
-      button: options.wallButton,
       create: createWall
     },
     ramp: {
-      key: "3",
       label: "Ramp",
       radius: RAMP_L / 2,
       drag: 0.12,
-      button: options.rampButton,
       create: createRamp,
       yaw: rampYaw
     },
     hill: {
-      key: "4",
       label: "Hill",
       radius: HILL_R,
       drag: 0.12,
-      button: options.hillButton,
       create: createHill,
       material: hillMaterial,
       previewMaterial: hillPreviewMaterial
     },
     fence: {
-      key: "5",
       label: "Fence",
-      button: options.fenceButton,
       prop: true,
       create: fence.create,
       material: fence.material,
@@ -315,9 +308,7 @@ export function createSandTools(options) {
       yaw: () => fenceYaw
     },
     npc: {
-      key: "6",
       label: "NPC",
-      button: options.npcButton,
       prop: true,
       create: npc.create,
       material: npc.material,
@@ -325,11 +316,9 @@ export function createSandTools(options) {
       yaw: () => camera.rotation.y + npcTurn
     },
     hut: {
-      key: "7",
       label: "Hut",
       // Keeps the roof (margin is 45% of this) off the wooden frame.
       radius: HUT.size * 1.3,
-      button: options.hutButton,
       prop: true,
       create: hut.create,
       material: hut.material,
@@ -338,17 +327,29 @@ export function createSandTools(options) {
       yaw: () => camera.rotation.y + hutTurn
     },
     bridge: {
-      key: "8",
       label: "Bridge",
       // Keeps the ends (margin is 45% of this) off the wooden frame.
       radius: BRIDGE.width * 1.2,
-      button: options.bridgeButton,
       prop: true,
       create: bridge.create,
       material: bridge.material,
       previewMaterial: bridge.previewMaterial
     }
   };
+  // Themed pack pieces face the camera unless turned with R.
+  BOX_TYPES.forEach(function (type) {
+    const footprint = boxFootprint(type, SAND_INSET);
+    tools[type] = {
+      radius: Math.hypot(footprint.hx, footprint.hz),
+      footprint: footprint,
+      prop: true,
+      box: true,
+      create: function (material, shadow) { return boxModels.create(type, material, shadow); },
+      material: boxModels.material,
+      previewMaterial: boxModels.previewMaterial,
+      yaw: () => camera.rotation.y + boxTurn
+    };
+  });
 
   const previews = {};
   Object.keys(tools).forEach(function (name) {
@@ -377,14 +378,10 @@ export function createSandTools(options) {
   }
 
   function setActive(name) {
-    active = name;
+    active = name && tools[name] ? name : null;
     stopPainting();
     hidePreviews();
     canvas.classList.toggle("is-bucketing", !!active);
-    Object.keys(tools).forEach(function (key) {
-      const button = tools[key].button;
-      if (button) button.setAttribute("aria-pressed", key === active ? "true" : "false");
-    });
   }
 
   function toggle(name) {
@@ -604,6 +601,9 @@ export function createSandTools(options) {
       hz = FENCE_DEPTH / 2;
     } else if (type === "hut") {
       hx = hz = HUT.size / 2;
+    } else if (tools[type].footprint) {
+      hx = tools[type].footprint.hx;
+      hz = tools[type].footprint.hz;
     }
     const c = Math.cos(yaw || 0);
     const s = Math.sin(yaw || 0);
@@ -770,14 +770,8 @@ export function createSandTools(options) {
       if (active === "fence") fenceYaw = (fenceYaw + Math.PI / 4) % (2 * Math.PI);
       if (active === "npc") npcTurn = (npcTurn + Math.PI / 4) % (2 * Math.PI);
       if (active === "hut") hutTurn = (hutTurn + Math.PI / 4) % (2 * Math.PI);
-      return;
+      if (active && tools[active].box) boxTurn = (boxTurn + Math.PI / 4) % (2 * Math.PI);
     }
-    Object.keys(tools).forEach(function (name) {
-      if (event.key === tools[name].key) {
-        event.preventDefault();
-        toggle(name);
-      }
-    });
   }
 
   function onWheel(event) {
@@ -794,7 +788,6 @@ export function createSandTools(options) {
     }
   }
 
-  const clickHandlers = {};
   if (!options.readOnly) {
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -803,14 +796,6 @@ export function createSandTools(options) {
     canvas.addEventListener("lostpointercapture", onPointerCancel);
     window.addEventListener("keydown", onKeyDown);
     canvas.addEventListener("wheel", onWheel, { passive: false });
-    Object.keys(tools).forEach(function (name) {
-      const button = tools[name].button;
-      if (!button) return;
-      clickHandlers[name] = function () {
-        if (!paused) toggle(name);
-      };
-      button.addEventListener("click", clickHandlers[name]);
-    });
   }
 
   function update() {
@@ -877,8 +862,6 @@ export function createSandTools(options) {
     window.removeEventListener("keydown", onKeyDown);
     canvas.removeEventListener("wheel", onWheel);
     Object.keys(tools).forEach(function (name) {
-      const button = tools[name].button;
-      if (button && clickHandlers[name]) button.removeEventListener("click", clickHandlers[name]);
       if (previews[name].parent) previews[name].parent.remove(previews[name]);
     });
     towerBody.dispose();
@@ -898,6 +881,7 @@ export function createSandTools(options) {
     npc.dispose();
     hut.dispose();
     bridge.dispose();
+    boxModels.dispose();
     if (towers.parent) towers.parent.remove(towers);
   }
 
@@ -906,6 +890,9 @@ export function createSandTools(options) {
     update: update,
     dispose: dispose,
     equippedName: equippedName,
+    // Pick up a tool by name (null puts it away), or toggle it.
+    setActive: setActive,
+    toggle: toggle,
     setPaused: setPaused,
     exportPieces: exportPieces,
     importPieces: importPieces,

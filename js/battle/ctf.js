@@ -16,6 +16,7 @@ const CAPTURE = 0.18;
 const END_INSET = 0.07;
 const END_JITTER = 0.05;
 const END_SPREAD = SANDBOX.depth / 2 - 0.1;
+const BOT_NAMES = ["Rusty", "Sarge", "Pebbles", "Dusty", "Scoop", "Gravel", "Sandy", "Grit"];
 
 export function otherTeam(team) {
   return team === "red" ? "blue" : "red";
@@ -48,6 +49,9 @@ export function createCtf(options) {
   const send = options.send || function () {};
   const onChange = options.onChange || function () {};
   const teams = Object.assign({}, options.teams || {});
+  // Host: bots that even out the teams, by id: { name }.
+  const bots = {};
+  let botCount = 0;
 
   const flags = {};
   const models = {};
@@ -119,7 +123,7 @@ export function createCtf(options) {
       const flag = flags[team];
       f[team] = [round(flag.x), round(flag.y), round(flag.z), flag.carrier];
     });
-    return { f: f, s: [score.red, score.blue], t: teams };
+    return { f: f, s: [score.red, score.blue], t: teams, b: bots };
   }
 
   // Host: tell everyone (or one late joiner) how things stand, with what just happened.
@@ -145,11 +149,20 @@ export function createCtf(options) {
       score.blue = data.s[1] | 0;
     }
     if (data.t) Object.keys(data.t).forEach(function (id) { teams[id] = data.t[id]; });
+    if (data.b) {
+      Object.keys(bots).forEach(function (id) {
+        if (!data.b[id]) {
+          delete bots[id];
+          delete teams[id];
+        }
+      });
+      Object.keys(data.b).forEach(function (id) { bots[id] = data.b[id]; });
+    }
     onChange(state(), data.e || null);
   }
 
   function state() {
-    return { flags: flags, score: score, teams: teams };
+    return { flags: flags, score: score, teams: teams, bots: bots };
   }
 
   // The flag within reach of these feet, if any (nearest first).
@@ -249,13 +262,14 @@ export function createCtf(options) {
     });
   }
 
-  // Host: newcomers join the smaller team; a flag whose carrier left goes home.
+  // Host: newcomers join the smaller team, bots make up the difference, and a
+  // flag whose carrier left goes home.
   function setRoster(list) {
     if (!host) return;
     const ids = list.map(function (p) { return p.id; });
     let changed = false;
     Object.keys(teams).forEach(function (id) {
-      if (ids.indexOf(id) < 0) {
+      if (!bots[id] && ids.indexOf(id) < 0) {
         delete teams[id];
         changed = true;
       }
@@ -267,13 +281,53 @@ export function createCtf(options) {
       teams[id] = reds === blues ? (Math.random() < 0.5 ? "red" : "blue") : reds < blues ? "red" : "blue";
       changed = true;
     });
+    if (balance(ids)) changed = true;
     TEAM_IDS.forEach(function (team) {
-      if (flags[team].carrier && ids.indexOf(flags[team].carrier) < 0) {
+      if (flags[team].carrier && !teams[flags[team].carrier]) {
         homeFlag(team);
         changed = true;
       }
     });
     if (changed) broadcast(null);
+  }
+
+  function balance(ids) {
+    const count = { red: 0, blue: 0 };
+    ids.forEach(function (id) { if (teams[id]) count[teams[id]] += 1; });
+    let changed = false;
+    TEAM_IDS.forEach(function (team) {
+      const need = Math.max(0, count[otherTeam(team)] - count[team]);
+      const mine = Object.keys(bots).filter(function (id) { return teams[id] === team; });
+      while (mine.length > need) {
+        const id = mine.pop();
+        delete bots[id];
+        delete teams[id];
+        changed = true;
+      }
+      while (mine.length < need) {
+        const used = Object.keys(bots).map(function (id) { return bots[id].name; });
+        const free = BOT_NAMES.filter(function (n) { return used.indexOf("Bot " + n) < 0; });
+        const id = "bot" + ++botCount;
+        bots[id] = { name: "Bot " + free[Math.floor(Math.random() * free.length)] };
+        teams[id] = team;
+        mine.push(id);
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  // Host: a bot grabs the enemy flag by running into it, and drops what it
+  // carries when taken out.
+  function botTouch(id, pos) {
+    const team = teamOf(id);
+    if (!team || carrying(id)) return;
+    const enemy = otherTeam(team);
+    if (flagNear(pos, enemy)) grab(id, enemy);
+  }
+
+  function botDrop(id, pos) {
+    if (carrying(id)) drop(id, [round(pos.x), round(pos.y), round(pos.z)]);
   }
 
   // Match traffic: guests ask, the host decides and tells everyone.
@@ -334,12 +388,17 @@ export function createCtf(options) {
     spawnSpot: spawnSpot,
     interact: interact,
     touch: touch,
+    botTouch: botTouch,
+    botDrop: botDrop,
+    isBot: function (id) { return !!bots[id]; },
+    nameOf: function (id) { return bots[id] ? bots[id].name : ""; },
     dropHere: dropHere,
     setRoster: setRoster,
     handle: handle,
     announce: function () { if (host) broadcast(null); },
     update: update,
     flagPoint: flagPoint,
+    capture: CAPTURE,
     homePoint: function (team, z, out) {
       return out.set(TEAMS[team].end * (SANDBOX.width / 2 - CAPTURE / 2), SANDBOX.sandY + 0.03, z);
     },

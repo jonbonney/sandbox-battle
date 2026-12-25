@@ -1,7 +1,8 @@
 import { SANDBOX, sandHeight } from "../build/sandbox.js?v=mp31";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=mp31";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk5";
 import { houseHeight } from "../build/house.js?v=mp31";
 import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=mp31";
+import { boxParts as packParts } from "../build/box-pieces.js?v=pk6";
 
 export const YARD_LIMIT = 6;
 
@@ -32,6 +33,19 @@ export function createTerrain(pieces) {
     hut: Math.SQRT2 * (P.hut.size / 2 + P.hut.overhang),
     bridge: P.bridge.width / 2 + 0.004
   };
+  // Box-built pieces (the themed packs): their solid parts, and how far they reach.
+  const boxParts = {};
+  const allParts = packParts(P.sandInset);
+  Object.keys(allParts).forEach(function (type) {
+    const solid = allParts[type].filter(function (part) { return part.solid; });
+    let r = 0;
+    solid.forEach(function (part) {
+      const b = part.b;
+      r = Math.max(r, Math.hypot(Math.max(Math.abs(b[0]), Math.abs(b[1])), Math.max(Math.abs(b[4]), Math.abs(b[5]))));
+    });
+    boxParts[type] = solid;
+    reach[type] = r + 0.002;
+  });
   const hutHalf = P.hut.size / 2;
   const hutEave = hutHalf + P.hut.overhang;
 
@@ -56,6 +70,7 @@ export function createTerrain(pieces) {
       shape.ladders = bridgeLadders(shape.span);
       shape.reach = Math.hypot(shape.reach, shape.span.length / 2 + P.bridge.ladderOut + LADDER_DEPTH);
     }
+    if (boxParts[piece.type]) shape.parts = boxParts[piece.type];
     shapes.push(shape);
   });
 
@@ -107,6 +122,34 @@ export function createTerrain(pieces) {
     return -Infinity;
   }
 
+  // Seen from height `from`: the highest box top under the point, leaving out
+  // boxes overhead (an arch, a roof) until you're up on them.
+  function partsHeight(s, lx, lz, from) {
+    const base = SANDBOX.sandY - P.sandInset + s.lift;
+    let h = -Infinity;
+    for (let i = 0; i < s.parts.length; i++) {
+      const part = s.parts[i];
+      const b = part.b;
+      if (lx < b[0] || lx > b[1] || lz < b[4] || lz > b[5]) continue;
+      const top = base + (part.slope ? part.slope[0] + (part.slope[1] - part.slope[0]) * (b[5] - lz) / (b[5] - b[4]) : b[3]);
+      if (base + b[2] > from + STEP_UP && from < top - STEP_UP) continue;
+      if (top > h) h = top;
+    }
+    return h;
+  }
+
+  // The lowest box bottom overhead between two heights, if any.
+  function partsBlock(s, lx, lz, y0, y1) {
+    const base = SANDBOX.sandY - P.sandInset + s.lift;
+    for (let i = 0; i < s.parts.length; i++) {
+      const b = s.parts[i].b;
+      if (lx < b[0] || lx > b[1] || lz < b[4] || lz > b[5]) continue;
+      const bottom = base + b[2];
+      if (bottom > y0 && bottom < y1) return true;
+    }
+    return false;
+  }
+
   function pieceHeight(s, dx, dz, from) {
     const r = Math.hypot(dx, dz);
     if (s.type === "tower") {
@@ -128,6 +171,7 @@ export function createTerrain(pieces) {
       if (Math.abs(lx) > P.rampWidth / 2 || Math.abs(lz) > P.rampLength / 2) return -Infinity;
       return base + P.wallHeight * (lz / P.rampLength + 0.5);
     }
+    if (s.parts) return partsHeight(s, lx, lz, from);
     if (s.type === "hut") return hutHeight(lx, lz, from, s.lift);
     if (s.type === "bridge") return bridgeHeight(lx, lz, from, s);
     if (Math.abs(lx) > P.fenceLength / 2 || Math.abs(lz) > FENCE_HALF_DEPTH) return -Infinity;
@@ -169,7 +213,7 @@ export function createTerrain(pieces) {
   function headroom(x, z, y0, y1) {
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
-      if (!s.grid && s.type !== "bridge" && s.type !== "hut") continue;
+      if (!s.grid && !s.parts && s.type !== "bridge" && s.type !== "hut") continue;
       const dx = x - s.x;
       const dz = z - s.z;
       if (dx * dx + dz * dz > s.reach * s.reach) continue;
@@ -177,6 +221,10 @@ export function createTerrain(pieces) {
       const lz = dx * s.sin + dz * s.cos;
       if (s.grid) {
         if (s.grid.solid(lx, lz, y0 - s.grid.baseY, y1 - s.grid.baseY)) return false;
+        continue;
+      }
+      if (s.parts) {
+        if (partsBlock(s, lx, lz, y0, y1)) return false;
         continue;
       }
       const ceiling = s.type === "bridge" ? bridgeUnderside(lx, lz, s) : hutCeiling(lx, lz, s.lift);

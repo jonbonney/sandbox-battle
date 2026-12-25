@@ -259,6 +259,10 @@ kbd {
   padding: 2px 4px 4px 2px;
 }
 
+.castle-list > * {
+  flex-shrink: 0;
+}
+
 .castle-list[hidden],
 .castle-note[hidden],
 .play-solo[hidden] {

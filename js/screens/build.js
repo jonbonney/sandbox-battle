@@ -16,49 +16,21 @@
         '    <button type="button" class="build-back" data-go="menu">Back to the yard</button>' +
         "  </div>" +
         "</header>" +
-        '<div class="hotbar" role="toolbar" aria-label="Build tools">' +
-        '  <button type="button" class="hotbar-slot" data-tool="tower" aria-pressed="false">' +
-        '    <span class="hotbar-key">1</span>' +
-        '    <span class="hotbar-icon tower" aria-hidden="true"></span>' +
-        "    <span>Tower</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="wall" aria-pressed="false">' +
-        '    <span class="hotbar-key">2</span>' +
-        '    <span class="hotbar-icon wall" aria-hidden="true"></span>' +
-        "    <span>Wall</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="ramp" aria-pressed="false">' +
-        '    <span class="hotbar-key">3</span>' +
-        '    <span class="hotbar-icon ramp" aria-hidden="true"></span>' +
-        "    <span>Ramp</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="hill" aria-pressed="false">' +
-        '    <span class="hotbar-key">4</span>' +
-        '    <span class="hotbar-icon hill" aria-hidden="true"></span>' +
-        "    <span>Hill</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="fence" aria-pressed="false">' +
-        '    <span class="hotbar-key">5</span>' +
-        '    <span class="hotbar-icon fence" aria-hidden="true"></span>' +
-        "    <span>Fence</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="npc" aria-pressed="false">' +
-        '    <span class="hotbar-key">6</span>' +
-        '    <span class="hotbar-icon npc" aria-hidden="true"></span>' +
-        "    <span>NPC</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="hut" aria-pressed="false">' +
-        '    <span class="hotbar-key">7</span>' +
-        '    <span class="hotbar-icon hut" aria-hidden="true"></span>' +
-        "    <span>Hut</span>" +
-        "  </button>" +
-        '  <button type="button" class="hotbar-slot" data-tool="bridge" aria-pressed="false">' +
-        '    <span class="hotbar-key">8</span>' +
-        '    <span class="hotbar-icon bridge" aria-hidden="true"></span>' +
-        "    <span>Bridge</span>" +
-        "  </button>" +
-        "</div>" +
-        '<p class="build-hint" data-build-hint>1 tower · 2 wall · 3 ramp · 4 hill · 5 fence · 6 NPC · 7 hut · 8 bridge · Ctrl+Z undo · Ctrl+Y redo · WASD move · Space up · Shift down · right-drag to look · Esc menu</p>' +
+        '<div class="hotbar" role="toolbar" aria-label="Build tools" data-hotbar></div>' +
+        '<p class="build-hint" data-build-hint>1–0 pick from the hotbar · I inventory · Ctrl+Z undo · Ctrl+Y redo · WASD move · Space up · Shift down · right-drag to look · Esc menu</p>' +
+        '<div class="inventory" data-inventory hidden>' +
+        '  <div class="inventory-card" role="dialog" aria-modal="true" aria-labelledby="inventory-title">' +
+        '    <header class="inventory-head">' +
+        '      <div>' +
+        '        <h2 id="inventory-title">Inventory</h2>' +
+        '        <p>Drag a toy onto the hotbar, or pick a slot and then a toy. Drag a slot off the hotbar to empty it.</p>' +
+        '      </div>' +
+        '      <button type="button" class="build-back" data-inventory-close>Done</button>' +
+        '    </header>' +
+        '    <div class="inventory-hotbar" data-inventory-hotbar aria-label="Hotbar"></div>' +
+        '    <div class="inventory-packs" data-inventory-packs></div>' +
+        '  </div>' +
+        '</div>' +
         '<div class="build-menu" data-build-menu hidden>' +
         '  <div class="build-menu-card" role="dialog" aria-modal="true" aria-labelledby="build-menu-title">' +
         '    <h2 id="build-menu-title">Paused</h2>' +
@@ -103,6 +75,10 @@
       function onKey(event) {
         if (event.key !== "Escape") return;
         if (document.pointerLockElement) return;
+        if (root._build && root._build.closeInventory()) {
+          event.preventDefault();
+          return;
+        }
         event.preventDefault();
         setMenuOpen(menu.hidden);
       }
@@ -146,7 +122,7 @@
         unbindMusic();
       };
 
-      import("../build/app.js?v=mp32").then(function (mod) {
+      import("../build/app.js?v=pk5").then(function (mod) {
         if (id !== loadId) return;
         root._build = mod.startBuild(root);
         if (menu && !menu.hidden) root._build.setPaused(true);

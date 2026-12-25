@@ -96,7 +96,17 @@
   // Map files: a build's pieces as JSON in a .txt, one piece per line so it
   // stays readable. Pictures aren't included; they're redrawn on the next save.
   var MAP_KIND = "sandbox-battle-map";
-  var PIECE_TYPES = ["tower", "wall", "ramp", "hill", "fence", "npc", "hut", "bridge"];
+  var PIECE_TYPES = [
+    "tower", "wall", "ramp", "hill", "fence", "npc", "hut", "bridge",
+    "dungeon-wall", "dungeon-gate", "dungeon-stairs", "dungeon-cell",
+    "dungeon-torch", "dungeon-throne", "dungeon-chest",
+    "western-saloon", "western-tower", "western-cactus", "western-wagon",
+    "western-hay", "western-fence", "western-mine",
+    "space-saucer", "space-rocket", "space-dome", "space-dish",
+    "space-turret", "space-rocks", "space-pods",
+    "army-sandbags", "army-tower", "army-bunker", "army-wire",
+    "army-hedgehog", "army-tent", "army-jeep"
+  ];
 
   Sandbox.mapText = function (name, pieces) {
     var list = (pieces || []).map(function (p) { return "    " + JSON.stringify(p); });
