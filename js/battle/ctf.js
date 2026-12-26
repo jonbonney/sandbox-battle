@@ -1,5 +1,5 @@
-import { SANDBOX } from "../build/sandbox.js?v=flag4";
-import { createFlagModel } from "./flag.js?v=pk18";
+import { SANDBOX } from "../build/sandbox.js?v=flag5";
+import { createFlagModel } from "./flag.js?v=pk20";
 
 // Capture the flag: Shovelers hold the -x end of the box, Bucketheads the +x end
 // (the short sides). Each team's flag starts somewhere along its own end.
@@ -16,7 +16,10 @@ const CAPTURE = 0.18;
 const END_INSET = 0.07;
 const END_JITTER = 0.05;
 const END_SPREAD = SANDBOX.depth / 2 - 0.1;
-const BOT_NAMES = ["Rusty", "Sarge", "Pebbles", "Dusty", "Scoop", "Gravel", "Sandy", "Grit"];
+const BOT_NAMES = [
+  "Rusty", "Sarge", "Pebbles", "Dusty", "Scoop", "Gravel", "Sandy", "Grit", "Pail", "Shovel",
+  "Dune", "Clay", "Ridge", "Tin", "Patch", "Nugget", "Brick", "Marble", "Drift", "Mound"
+];
 
 export function otherTeam(team) {
   return team === "red" ? "blue" : "red";
@@ -52,6 +55,9 @@ export function createCtf(options) {
   // Host: bots that even out the teams, by id: { name }.
   const bots = {};
   let botCount = 0;
+  // 0 keeps the normal even match. A debug team size fills both sides up to that count.
+  let teamTarget = 0;
+  let humanIds = [];
 
   const flags = {};
   const models = {};
@@ -267,6 +273,7 @@ export function createCtf(options) {
   function setRoster(list) {
     if (!host) return;
     const ids = list.map(function (p) { return p.id; });
+    humanIds = ids.slice();
     let changed = false;
     Object.keys(teams).forEach(function (id) {
       if (!bots[id] && ids.indexOf(id) < 0) {
@@ -291,12 +298,30 @@ export function createCtf(options) {
     if (changed) broadcast(null);
   }
 
+  function sideCount(ids, team) {
+    return ids.filter(function (id) { return teams[id] === team; }).length;
+  }
+
+  function currentTeamSize() {
+    const ids = Object.keys(teams);
+    return Math.max(1, sideCount(ids, "red"), sideCount(ids, "blue"));
+  }
+
+  function nextBotName() {
+    const used = Object.keys(bots).map(function (id) { return bots[id].name; });
+    const free = BOT_NAMES.filter(function (name) { return used.indexOf(name) < 0; });
+    if (free.length) return free[Math.floor(Math.random() * free.length)];
+    let n = 1;
+    while (used.indexOf(String(n)) >= 0) n += 1;
+    return String(n);
+  }
+
   function balance(ids) {
-    const count = { red: 0, blue: 0 };
-    ids.forEach(function (id) { if (teams[id]) count[teams[id]] += 1; });
+    const count = { red: sideCount(ids, "red"), blue: sideCount(ids, "blue") };
+    const target = Math.max(teamTarget, count.red, count.blue);
     let changed = false;
     TEAM_IDS.forEach(function (team) {
-      const need = Math.max(0, count[otherTeam(team)] - count[team]);
+      const need = Math.max(0, target - count[team]);
       const mine = Object.keys(bots).filter(function (id) { return teams[id] === team; });
       while (mine.length > need) {
         const id = mine.pop();
@@ -305,16 +330,32 @@ export function createCtf(options) {
         changed = true;
       }
       while (mine.length < need) {
-        const used = Object.keys(bots).map(function (id) { return bots[id].name; });
-        const free = BOT_NAMES.filter(function (n) { return used.indexOf("Bot " + n) < 0; });
         const id = "bot" + ++botCount;
-        bots[id] = { name: "Bot " + free[Math.floor(Math.random() * free.length)] };
+        bots[id] = { name: nextBotName() };
         teams[id] = team;
         mine.push(id);
         changed = true;
       }
     });
     return changed;
+  }
+
+  // Host debug: both teams play at this size, with bots filling any empty slots.
+  function setTeamSize(size) {
+    if (!host) return currentTeamSize();
+    const want = Math.floor(Number(size));
+    if (!isFinite(want)) return currentTeamSize();
+    const floor = Math.max(1, sideCount(humanIds, "red"), sideCount(humanIds, "blue"));
+    teamTarget = Math.max(floor, Math.min(50, want));
+    let changed = balance(humanIds);
+    TEAM_IDS.forEach(function (team) {
+      if (flags[team].carrier && !teams[flags[team].carrier]) {
+        homeFlag(team);
+        changed = true;
+      }
+    });
+    if (changed) broadcast(null);
+    return currentTeamSize();
   }
 
   // Host: a bot grabs the enemy flag by running into it, and drops what it
@@ -394,6 +435,8 @@ export function createCtf(options) {
     nameOf: function (id) { return bots[id] ? bots[id].name : ""; },
     dropHere: dropHere,
     setRoster: setRoster,
+    setTeamSize: setTeamSize,
+    teamSize: currentTeamSize,
     handle: handle,
     announce: function () { if (host) broadcast(null); },
     update: update,

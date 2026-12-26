@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { npcParts } from "../build/npc.js?v=look1";
-import { cleanLook } from "../look.js?v=look3";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk18";
+import { npcParts, createWornHat } from "../build/npc.js?v=look53";
+import { cleanLook } from "../look.js?v=look8";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk20";
 import { createViewModels } from "./viewmodels.js?v=arsenal16";
-import { createFlagModel } from "./flag.js?v=pk18";
+import { createFlagModel } from "./flag.js?v=pk20";
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
 const DELAY = 110;
@@ -194,6 +194,11 @@ export function createRemotePlayers(options) {
     torso.add(limbMesh("torso", parts));
     hips.add(torso);
     const head = joint(torso, "head", parts, PIVOTS.torso);
+    const hat = info.look ? createWornHat(cleanLook(info.look)) : null;
+    if (hat) {
+      hat.position.y = -NECK_Y;
+      head.add(hat);
+    }
     const armL = joint(torso, "armL", parts, PIVOTS.torso);
     const armR = joint(torso, "armR", parts, PIVOTS.torso);
     const legL = joint(hips, "legL", parts, PIVOTS.torso);
@@ -247,7 +252,7 @@ export function createRemotePlayers(options) {
     scene.add(group);
     const avatar = {
       id: id, group: group, body: body, hips: hips, torso: torso, head: head,
-      armL: armL, armR: armR, legL: legL, legR: legR, items: items, flags: flagHolders, hitbox: hitbox, tag: tag, flash: flash,
+      armL: armL, armR: armR, legL: legL, legR: legR, items: items, flags: flagHolders, hitbox: hitbox, tag: tag, flash: flash, hat: hat,
       samples: [], crouch: 0, down: 0, run: 0, air: 0, speed: 0, stride: 0,
       weapon: 0, flashTime: 0, kick: 0, swing: -1,
       last: null, name: info.name, color: info.color, look: JSON.stringify(info.look || null)
@@ -263,6 +268,7 @@ export function createRemotePlayers(options) {
     avatar.group.traverse(function (node) {
       if (node.isInstancedMesh) node.dispose();
     });
+    if (avatar.hat) avatar.hat.userData.dispose();
     avatar.tag.material.map.dispose();
     avatar.tag.material.dispose();
     avatars.delete(id);

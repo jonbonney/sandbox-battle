@@ -1,7 +1,8 @@
 import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp31";
 import {
-  flagHoldSnapshot, setFlagHold, resetFlagHold, setDebugHold, debugHoldColor
-} from "../battle/flag-hold.js?v=flag4";
+  flagHoldSnapshot, setFlagHold, resetFlagHold, setDebugHold, debugHoldColor,
+  debugTeamInfo, setDebugTeamSize
+} from "../battle/flag-hold.js?v=flag5";
 
 const FLAG_SLIDERS = [
   { key: "x", label: "Position X", min: -0.8, max: 0.8, step: 0.005 },
@@ -46,6 +47,7 @@ function build() {
   panel.hidden = true;
   panel.innerHTML = '<div class="sand-debug-head"><strong>Debug</strong><span>` to close</span></div>';
   buildFlagSection();
+  buildTeamSection();
 
   KINDS.forEach(function (group) {
     const section = document.createElement("section");
@@ -168,6 +170,34 @@ function buildFlagSection() {
   panel._flagSection = section;
 }
 
+function buildTeamSection() {
+  const section = document.createElement("section");
+  section.innerHTML = "<h3>Capture the flag</h3><p class=\"sand-debug-note\">Team size is how many soldiers each side fields. Extra slots are filled with bots. The host sets this during a match.</p>";
+  const row = document.createElement("label");
+  row.className = "sand-debug-row";
+  row.innerHTML = '<span>Team size</span><input type="number" min="1" max="50" step="1"><output></output>';
+  const input = row.querySelector("input");
+  const output = row.querySelector("output");
+  input.addEventListener("change", function () {
+    const applied = setDebugTeamSize(input.value);
+    if (applied != null) input.value = applied;
+    output.textContent = applied == null ? "" : String(applied);
+  });
+  section.appendChild(row);
+  panel.appendChild(section);
+  panel._teamInput = input;
+  panel._teamOut = output;
+}
+
+function syncTeam() {
+  if (!panel._teamInput) return;
+  const info = debugTeamInfo();
+  const ready = !!(info && info.ctf && info.host);
+  panel._teamInput.disabled = !ready;
+  panel._teamInput.value = info && info.ctf ? info.size : 1;
+  panel._teamOut.textContent = ready ? String(info.size) : info && info.ctf ? "Host" : "CTF";
+}
+
 function syncFlag() {
   const values = flagHoldSnapshot();
   flagInputs.forEach(function (entry) {
@@ -185,6 +215,7 @@ function sync() {
     entry.output.textContent = entry.key === "color" ? value : format(value, entry.step);
   });
   syncFlag();
+  syncTeam();
 }
 
 function toggle() {
@@ -202,7 +233,7 @@ if (window.__sandboxDebugToggle) window.removeEventListener("keydown", window.__
 window.__sandboxDebugToggle = function (event) {
   if (event.key !== "`" || event.repeat) return;
   const target = event.target;
-  const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA") && target.type !== "range" && target.type !== "color";
+  const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA") && target.type !== "range" && target.type !== "color" && target.type !== "number";
   if (typing) return;
   event.preventDefault();
   toggle();

@@ -1,8 +1,8 @@
 import { openRoom, makeCode } from "./room.js?v=mp31";
-import { loadLook, cleanLook } from "../look.js?v=look3";
+import { loadLook, cleanLook } from "../look.js?v=look8";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
-export const NET_VERSION = "mp5";
+export const NET_VERSION = "mp9";
 export const MAX_PLAYERS = 4;
 export const PLAYER_COLORS = ["#3f7de0", "#e5483b", "#3fae4f", "#f2b631"];
 const JOIN_TIMEOUT = 20000;
@@ -170,7 +170,7 @@ function createSession(room, code, isHost, options) {
     // ("survival" or "ctf", with each player's team for capture the flag).
     start: function (next) {
       if (!isHost || closed) return;
-      begin({ name: next.name, pieces: next.pieces, mode: next.mode || "survival", teams: next.teams || null });
+      begin({ id: next.id || null, name: next.name, pieces: next.pieces, mode: next.mode || "survival", teams: next.teams || null });
       room.send("start", castle);
     },
     // [x, y, z, yaw, pitch, crouch]

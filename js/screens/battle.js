@@ -31,6 +31,7 @@
         '    <span class="health-bar"><span class="health-fill" data-health-fill></span></span>' +
         "  </span>" +
         "</div>" +
+        '<div class="kill-feed" data-kill-feed aria-label="Takedowns" aria-live="polite"></div>' +
         '<div class="health flag-health" data-flag-health aria-label="Flag health">' +
         '  <span class="hud-badge flag" aria-hidden="true">' + ICON_FLAG + "</span>" +
         '  <span class="health-body">' +
@@ -133,6 +134,8 @@
       var killCount = root.querySelector("[data-kills]");
       var killLabel = root.querySelector("[data-kills-label]");
       var teamChip = root.querySelector("[data-team]");
+      var killFeed = root.querySelector("[data-kill-feed]");
+      var feedTimers = [];
       var downText = downHint.textContent;
       var mode = "survival";
       var teamNames = { red: "Shovelers", blue: "Bucketheads" };
@@ -152,13 +155,34 @@
 
       var castleText = root.querySelector("[data-battle-castle]");
       var battleModule = null;
+      var loadedMapId = "";
+
+      function readBattleRoute() {
+        var parts = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+        if (parts[0] !== "battle") return null;
+        var mode = parts[1] === "ctf" || parts[1] === "survival" ? parts[1] : "";
+        var map = "";
+        if (parts[2]) {
+          try { map = decodeURIComponent(parts[2]); } catch (err) { map = parts[2]; }
+        }
+        return { mode: mode, map: map, hasMap: parts.length > 2 };
+      }
+
+      function writeBattleUrl() {
+        var map = loadedMapId ? encodeURIComponent(loadedMapId) : "default";
+        var hash = "#/battle/" + (mode === "ctf" ? "ctf" : "survival") + "/" + map;
+        var url = location.pathname + location.search + hash;
+        if (location.pathname + location.search + location.hash === url) return;
+        history.replaceState({ screen: "battle" }, "", url);
+      }
 
       var hud = {
         setStatus: function (text) {
           wavePill.textContent = text;
         },
-        setCastle: function (name) {
+        setCastle: function (name, id) {
           castleText.textContent = "Castle: " + name;
+          loadedMapId = id || "";
         },
         setWeapon: function (index) {
           var nodes = root.querySelectorAll("[data-weapon-slot]");
@@ -211,6 +235,39 @@
           var plural = noun || "bugs";
           killCount.textContent = count;
           killLabel.textContent = count === 1 ? plural.replace(/s$/, "") : plural;
+        },
+        // Newest takedown on top. Entries fade out on their own.
+        addTakedown: function (entry) {
+          if (mode !== "ctf" || !entry) return;
+          var row = document.createElement("div");
+          row.className = "kill-feed-row";
+          var killer = document.createElement("span");
+          killer.className = "kill-feed-name" + (entry.killerTeam ? " is-" + entry.killerTeam : "");
+          killer.textContent = entry.killer || "Someone";
+          var mark = document.createElement("span");
+          mark.className = "kill-feed-mark";
+          mark.textContent = "took out";
+          var victim = document.createElement("span");
+          victim.className = "kill-feed-name" + (entry.victimTeam ? " is-" + entry.victimTeam : "");
+          victim.textContent = entry.victim || "Someone";
+          row.appendChild(killer);
+          row.appendChild(mark);
+          row.appendChild(victim);
+          killFeed.insertBefore(row, killFeed.firstChild);
+          while (killFeed.children.length > 5) killFeed.removeChild(killFeed.lastChild);
+          var fade = setTimeout(function () {
+            row.classList.add("is-out");
+            var drop = setTimeout(function () {
+              if (row.parentNode) row.parentNode.removeChild(row);
+            }, 400);
+            feedTimers.push(drop);
+          }, 6000);
+          feedTimers.push(fade);
+        },
+        clearTakedowns: function () {
+          feedTimers.forEach(function (timer) { clearTimeout(timer); });
+          feedTimers = [];
+          killFeed.innerHTML = "";
         },
         // Capture the flag: which team we're on, the score, and what E would do here.
         setTeam: function (team, info) {
@@ -363,6 +420,7 @@
           hud.setPlaying(false);
         }
         hud.setHealth(100, 100);
+        hud.clearTakedowns();
         wavePill.textContent = "Get ready…";
         teamChip.hidden = true;
         var coop = net && net.started();
@@ -371,6 +429,8 @@
         root._battle = battleModule.startBattle(root, hud, coop
           ? { net: net, castle: net.castle(), mode: mode, teams: net.castle().teams }
           : { buildId: Sandbox.battleBuildId, mode: mode });
+        if (coop && net.castle().id) loadedMapId = net.castle().id;
+        writeBattleUrl();
         syncCoop();
         if (waitingForClick) root._battle.play();
       }
@@ -412,6 +472,15 @@
       var local = /[?&]net=local\b/.test(location.search);
       var net = Sandbox.coop && Sandbox.coop.net && Sandbox.coop.net.started() ? Sandbox.coop.net : null;
       Sandbox.coop = null;
+      // A refresh lands on #/battle/<mode>/<map>. Restore those before the match starts.
+      if (!net) {
+        var route = readBattleRoute();
+        if (route && route.mode) {
+          Sandbox.battleMode = route.mode;
+          try { localStorage.setItem("sandbox-battle.mode", route.mode); } catch (err) {}
+        }
+        if (route && route.hasMap) Sandbox.battleBuildId = route.map && route.map !== "default" ? route.map : null;
+      }
       var netOff = [];
       var coopBox = root.querySelector("[data-coop]");
       var coopStatus = root.querySelector("[data-coop-status]");
@@ -503,7 +572,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=pk19").then(function (mod) {
+      import("../battle/app.js?v=pk66").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

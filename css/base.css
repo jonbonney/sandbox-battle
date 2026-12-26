@@ -93,7 +93,8 @@ p {
   color: var(--ink-soft);
 }
 
-.sand-debug-row select {
+.sand-debug-row select,
+.sand-debug-row input[type="number"] {
   width: 100%;
 }
 

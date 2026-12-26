@@ -903,7 +903,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 
 .char-label {
@@ -939,8 +939,8 @@
 .char-colors {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 18px;
+  gap: 8px;
+  padding: 12px 16px;
   border: 2px solid var(--home-line);
   border-radius: 8px;
   background: var(--home-glass);
@@ -984,7 +984,8 @@
   box-shadow: 0 0 0 3px #4fc3ff, 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
-.char-swatch.is-gun {
+.char-swatch.is-gun,
+.char-swatch.is-choice {
   width: auto;
   height: 30px;
   padding: 0 7px;
@@ -997,28 +998,79 @@
   white-space: nowrap;
 }
 
-.char-swatches:has(.is-gun) {
+.char-swatches:has(.is-gun),
+.char-swatches:has(.is-choice) {
   gap: 6px;
 }
 
-.char-swatch.is-gun[aria-checked="true"] {
+.char-swatch.is-gun[aria-checked="true"],
+.char-swatch.is-choice[aria-checked="true"] {
   background: #fff;
   color: #10161c;
 }
 
 .char-swatch.is-gun.is-selected,
-.char-swatch.is-gun:focus-visible {
+.char-swatch.is-gun:focus-visible,
+.char-swatch.is-choice.is-selected,
+.char-swatch.is-choice:focus-visible {
   transform: scale(1.08);
 }
 
 .char-actions {
   display: flex;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 .char-actions .build-back {
   flex: 1;
+}
+
+.char-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.char-foot .home-back {
+  margin-top: 0;
+}
+
+.char-spin {
+  width: 42px;
+  height: 42px;
+  margin-left: auto;
+  padding: 0;
+  border: 2px solid var(--home-line);
+  border-radius: 50%;
+  background: var(--home-glass);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.char-spin svg {
+  width: 22px;
+  height: 22px;
+}
+
+.char-spin[aria-pressed="false"] {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.char-spin:hover,
+.char-spin.is-selected,
+.char-spin:focus-visible {
+  outline: none;
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.96);
+  color: #14170f;
 }
 
 .char-stage {

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk18";
-import { SANDBOX } from "../build/sandbox.js?v=flag4";
-import { createPlayer } from "./player.js?v=pk19";
-import { TEAMS, otherTeam } from "./ctf.js?v=pk18";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk20";
+import { SANDBOX } from "../build/sandbox.js?v=flag5";
+import { createPlayer } from "./player.js?v=pk20";
+import { TEAMS, otherTeam } from "./ctf.js?v=pk21";
 
 const FIGURE = PIECE_SIZE.figureHeight;
 const EYE = FIGURE * 0.86;

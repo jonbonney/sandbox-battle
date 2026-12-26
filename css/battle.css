@@ -593,6 +593,73 @@ body[data-screen="battle"] {
   display: none;
 }
 
+/* Takedown feed, top left under health. CTF only. */
+.kill-feed {
+  display: none;
+}
+
+.battle-screen.is-ctf .kill-feed {
+  position: absolute;
+  top: 92px;
+  left: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(320px, calc(100% - 44px));
+  pointer-events: none;
+}
+
+.kill-feed-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border: 2px solid var(--hud-line);
+  border-radius: 12px;
+  background: var(--hud-glass);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  box-shadow: var(--hud-shadow);
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  animation: kill-feed-in 0.22s ease-out;
+}
+
+.kill-feed-row.is-out {
+  animation: kill-feed-out 0.4s ease-in forwards;
+}
+
+.kill-feed-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 9em;
+}
+
+.kill-feed-name.is-red { color: #ff8a7d; }
+.kill-feed-name.is-blue { color: #8fc2ff; }
+
+.kill-feed-mark {
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+@keyframes kill-feed-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes kill-feed-out {
+  to { opacity: 0; transform: translateX(-8px); }
+}
+
 .team-score.is-red {
   color: #ff8a7d;
 }
@@ -863,7 +930,9 @@ body[data-screen="battle"] {
   .wave-pill::before,
   .health.is-low .hud-badge.heart,
   .health.is-low .health-fill,
-  .ammo-mag.is-low {
+  .ammo-mag.is-low,
+  .kill-feed-row,
+  .kill-feed-row.is-out {
     animation: none;
   }
 }

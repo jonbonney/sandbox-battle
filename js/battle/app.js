@@ -1,18 +1,18 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag4";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk18";
-import { createTerrain } from "./terrain.js?v=pk18";
-import { createPlayer } from "./player.js?v=pk19";
-import { createArsenal } from "./weapons.js?v=ctf8";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag5";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk20";
+import { createTerrain } from "./terrain.js?v=pk20";
+import { createPlayer } from "./player.js?v=pk20";
+import { createArsenal } from "./weapons.js?v=ctf9";
 import { createSounds } from "./sounds.js?v=mp31";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk18";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk20";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk18";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk18";
-import { createRemotePlayers } from "./remote-players.js?v=pk18";
-import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk18";
-import { bindFlagBattle, unbindFlagBattle, debugHoldColor } from "./flag-hold.js?v=flag4";
-import { createBots } from "./bots.js?v=pk19";
+import { createCarver } from "./carve.js?v=pk20";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk20";
+import { createRemotePlayers } from "./remote-players.js?v=pk63";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk21";
+import { bindFlagBattle, unbindFlagBattle, debugHoldColor } from "./flag-hold.js?v=flag5";
+import { createBots } from "./bots.js?v=pk21";
 
 export { assignTeams };
 
@@ -267,7 +267,11 @@ export function startBattle(root, hud, options) {
     const list = net ? net.players().slice() : [];
     if (ctf) {
       const b = ctf.state().bots;
-      Object.keys(b).forEach(function (id) { list.push({ id: id, name: b[id].name, color: "#888888", look: null }); });
+      Object.keys(b).forEach(function (id) {
+        // Bucketheads bots wear the team's bucket. Shovelers keep the cap.
+        const look = ctf.teamOf(id) === "blue" ? { hat: "bucket", cap: TEAMS.blue.color } : null;
+        list.push({ id: id, name: b[id].name, color: "#888888", look: look });
+      });
     }
     return dressed(list);
   }
@@ -338,6 +342,14 @@ export function startBattle(root, hud, options) {
   }
 
   function koSeen(ko) {
+    if (ctf && hud.addTakedown) {
+      hud.addTakedown({
+        killer: nameOf(ko.by),
+        victim: nameOf(ko.who),
+        killerTeam: ctf.teamOf(ko.by) || "",
+        victimTeam: ctf.teamOf(ko.who) || ""
+      });
+    }
     if (ko.by !== selfId) return;
     kills += 1;
     hud.setKills(kills, "takedowns");
@@ -813,6 +825,14 @@ export function startBattle(root, hud, options) {
       holding = !!color || !!carried;
       gun.holdFlag(color || (carried ? TEAMS[carried].color : ""));
       gun.setEnabled(gunReady());
+    },
+    teamInfo: function () {
+      if (!ctf) return { ctf: false, host: sim, size: 1 };
+      return { ctf: true, host: sim, size: ctf.teamSize() };
+    },
+    setTeamSize: function (size) {
+      if (!ctf || !sim) return ctf ? ctf.teamSize() : 1;
+      return ctf.setTeamSize(size);
     }
   });
   function colored(spot, color) {

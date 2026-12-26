@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { npcParts } from "../build/npc.js?v=look1";
+import { npcParts, createWornHat } from "../build/npc.js?v=look53";
 import { createViewModels } from "../battle/viewmodels.js?v=arsenal16";
 
 // The player's explorer on a stand: turning slowly, or at rest facing `rest`
@@ -181,11 +181,22 @@ export function startAvatarPreview(host, look, options) {
     const group = new THREE.Group();
     group.add(mesh);
     scene.add(group);
+    const headPivot = new THREE.Object3D();
+    headPivot.position.set(0, NECK_Y, 0);
+    headPivot.rotation.order = "YXZ";
+    group.add(headPivot);
+    const hat = createWornHat(figLook);
+    if (hat) {
+      hat.position.y = -NECK_Y;
+      headPivot.add(hat);
+    }
     const fig = {
       key: lookKey(figLook),
       parts: parts,
       mesh: mesh,
       group: group,
+      headPivot: headPivot,
+      hat: hat,
       armR: arm(group, SHOULDER_R),
       armL: arm(group, SHOULDER_L),
       item: null,
@@ -224,6 +235,7 @@ export function startAvatarPreview(host, look, options) {
   function dropFigure(fig) {
     scene.remove(fig.group);
     fig.mesh.dispose();
+    if (fig.hat) fig.hat.userData.dispose();
     if (fig.tag) fig.tag.remove();
   }
 
@@ -263,7 +275,10 @@ export function startAvatarPreview(host, look, options) {
       const k = lookKey(entry.look);
       const at = keep.findIndex(function (f) { return f.key === k; });
       if (at >= 0) return keep.splice(at, 1)[0];
-      return makeFigure(entry.look, figures.length || i ? now : -1);
+      // A customization replaces the figure already in this slot. Keep it full
+      // size. Only a newly added figure pops in.
+      const replacing = figures[i] && keep.indexOf(figures[i]) >= 0;
+      return makeFigure(entry.look, figures.length && !replacing ? now : -1);
     });
     keep.forEach(dropFigure);
     figures = next;
@@ -345,6 +360,7 @@ export function startAvatarPreview(host, look, options) {
     tilt.set(idle.nod, idle.yaw, idle.roll);
     turn.makeRotationFromEuler(tilt);
     fig.head.multiplyMatrices(fromNeck, turn).multiply(toNeck);
+    fig.headPivot.rotation.set(idle.nod, idle.yaw, idle.roll);
     const closed = blinkAmount(idle, t);
     for (let i = 0; i < fig.parts.length; i++) {
       if (isHead(fig.parts[i])) placePart(fig, i, closed);

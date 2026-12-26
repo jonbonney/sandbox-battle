@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag4";
+import { SANDBOX } from "../build/sandbox.js?v=flag5";
 import { createSounds } from "./sounds.js?v=mp31";
 import { createViewModels } from "./viewmodels.js?v=arsenal16";
-import { FLAG_HOLD } from "./flag-hold.js?v=flag4";
+import { FLAG_HOLD } from "./flag-hold.js?v=flag5";
 import { createEffects } from "./effects.js?v=mp31";
 
 const RANGE = 14;

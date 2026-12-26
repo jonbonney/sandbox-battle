@@ -1,10 +1,11 @@
 (function (Sandbox) {
   var onKey = null;
+  var onRoute = null;
   var cleanup = null;
   var backdrop = null;
   var backdropId = 0;
   var clockTimer = 0;
-  var SELECTABLE = ".home-tile, .home-room, .room-join-cancel, .room-join-input, .room-join-go, .party-pill, .party-arrow, .party-start, .castle-pick, .home-back, .home-panel .build-back, .coop-copy, .coop-leave, .char-swatch, .mode-pick, .play-pick, .battle-play, .home-chip";
+  var SELECTABLE = ".home-tile, .home-room, .room-join-cancel, .room-join-input, .room-join-go, .party-pill, .party-arrow, .party-start, .castle-pick, .home-back, .home-panel .build-back, .coop-copy, .coop-leave, .char-swatch, .char-spin, .mode-pick, .play-pick, .battle-play, .home-chip";
   var NAME_KEY = "sandbox-battle.name";
 
   // Why a co-op room closed, shown wherever the player ends up.
@@ -40,6 +41,9 @@
     '<path d="M9 32v6h30v-6" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ICON_PREV =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ICON_SPIN =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.2 12a7.2 7.2 0 1 1-2.1-5.1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<path d="M19.4 4.2v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ICON_NEXT =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var ICON_JOIN =
@@ -112,7 +116,10 @@
       '    <button type="button" class="build-back" data-char-random>Randomize</button>' +
       '    <button type="button" class="build-back" data-char-reset>Reset colors</button>' +
       "  </div>" +
-      '  <button type="button" class="home-back" data-close-character>‹ Back</button>' +
+      '  <div class="char-foot">' +
+      '    <button type="button" class="home-back" data-close-character>‹ Back</button>' +
+      '    <button type="button" class="char-spin" data-char-spin aria-pressed="true" aria-label="Stop rotation">' + ICON_SPIN + "</button>" +
+      "  </div>" +
       "</div>" +
       '<div class="home-pane build-pane" data-pane="build" hidden>' +
       '  <p class="home-eyebrow">Build</p>' +
@@ -249,12 +256,14 @@
     function openHelp() {
       shade.hidden = false;
       select(closeButton);
+      writeMenuUrl(true);
     }
 
     function closeHelp() {
       if (shade.hidden) return;
       shade.hidden = true;
       select(helpButton);
+      writeMenuUrl(true);
     }
 
     helpButton.addEventListener("click", openHelp);
@@ -273,6 +282,39 @@
     var panes = { home: home, battle: battlePane, build: buildPane, character: charPane };
     var current = "home";
 
+    var routeLock = false;
+
+    function menuHash() {
+      if (!shade.hidden) return "#/menu/help";
+      if (current === "battle") {
+        var map = Sandbox.battleBuildId ? encodeURIComponent(Sandbox.battleBuildId) : "default";
+        return "#/menu/battle/" + (Sandbox.battleMode === "ctf" ? "ctf" : "survival") + "/" + map;
+      }
+      if (current === "build" || current === "character") return "#/menu/" + current;
+      return "#/menu";
+    }
+
+    function writeMenuUrl(push) {
+      if (routeLock) return;
+      var hash = menuHash();
+      var url = location.pathname + location.search + hash;
+      if (location.pathname + location.search + location.hash === url) return;
+      history[push ? "pushState" : "replaceState"]({ screen: "menu" }, "", url);
+    }
+
+    function readMenuRoute() {
+      var parts = (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+      if (parts[0] && parts[0] !== "menu") return null;
+      var pane = parts[1] || "home";
+      if (pane !== "battle" && pane !== "build" && pane !== "character" && pane !== "help") pane = "home";
+      var mode = pane === "battle" && (parts[2] === "ctf" || parts[2] === "survival") ? parts[2] : "";
+      var map = "";
+      if (pane === "battle" && parts[3]) {
+        try { map = decodeURIComponent(parts[3]); } catch (err) { map = parts[3]; }
+      }
+      return { pane: pane, mode: mode, map: map, hasMap: pane === "battle" && parts.length > 3 };
+    }
+
     function showPane(name) {
       current = name;
       (root.classList.contains("home") ? root : root.querySelector(".home")).setAttribute("data-view", name);
@@ -288,6 +330,7 @@
       showPane("battle");
       var first = battlePane.querySelector("[data-castle-columns]:not([hidden]) [aria-selected='true']");
       select(first || battlePane.querySelector("[data-play][aria-checked='true']"));
+      writeMenuUrl(true);
     }
 
     // The game mode, remembered between visits.
@@ -302,6 +345,7 @@
       for (var i = 0; i < picks.length; i++) {
         picks[i].setAttribute("aria-checked", picks[i].getAttribute("data-mode") === id ? "true" : "false");
       }
+      if (current === "battle") writeMenuUrl(false);
     }
     var savedMode = "";
     try {
@@ -309,7 +353,9 @@
     } catch (err) {
       // Storage blocked.
     }
-    setMode(MODES.some(function (m) { return m.id === savedMode; }) ? savedMode : MODES[0].id);
+    var startRoute = readMenuRoute();
+    var startMode = startRoute && startRoute.mode ? startRoute.mode : savedMode;
+    setMode(MODES.some(function (m) { return m.id === startMode; }) ? startMode : MODES[0].id);
     Array.prototype.forEach.call(battlePane.querySelectorAll("[data-mode]"), function (button) {
       button.addEventListener("click", function () { setMode(button.getAttribute("data-mode")); });
     });
@@ -320,6 +366,7 @@
       importStatus.hidden = true;
       showPane("build");
       select(buildPane.querySelector("[data-build-id]") || buildPane.querySelector("[data-new-build]"));
+      writeMenuUrl(true);
     }
 
     var importStatus = buildPane.querySelector("[data-import-status]");
@@ -346,15 +393,54 @@
     });
 
     function openCharacter() {
-      if (!shade.hidden) closeHelp();
+      if (!shade.hidden) {
+        shade.hidden = true;
+      }
       showPane("character");
       select(charPane.querySelector("[data-char-name]"));
+      writeMenuUrl(true);
     }
 
     function backHome() {
       var from = current;
       showPane("home");
       select(from === "character" ? charButton : from === "build" ? buildButton : battleButton);
+      writeMenuUrl(true);
+    }
+
+    function applyMenuRoute() {
+      var route = readMenuRoute();
+      if (!route) return;
+      routeLock = true;
+      if (route.pane === "help") {
+        if (current !== "home") showPane("home");
+        shade.hidden = false;
+        select(closeButton);
+      } else {
+        shade.hidden = true;
+        if (route.pane === "battle") {
+          if (route.mode) setMode(route.mode);
+          if (route.hasMap && lobby) {
+            var mapId = route.map === "default" ? "" : route.map;
+            var choices = lobby.state().choices || [];
+            if (choices.some(function (b) { return b.id === mapId; })) lobby.choose(mapId);
+          }
+          openBattle();
+        } else if (route.pane === "build") openBuild();
+        else if (route.pane === "character") openCharacter();
+        else if (current !== "home") backHome();
+        else {
+          showPane("home");
+          select(battleButton);
+        }
+      }
+      routeLock = false;
+      writeMenuUrl(false);
+    }
+
+    function onMenuRoute() {
+      if (document.body.dataset.screen !== "menu") return;
+      applyMenuRoute();
     }
 
     // One highlighted item at a time, like a console menu: hovering selects, and
@@ -442,11 +528,15 @@
       button.addEventListener("click", openCharacter);
     });
 
+    if (startRoute && startRoute.hasMap) {
+      Sandbox.battleBuildId = startRoute.map && startRoute.map !== "default" ? startRoute.map : null;
+    }
     var lobby = bindBattlePane(root);
     var party = bindParty(root, lobby, select);
     lobby.onChange(function () {
       var s = lobby.state();
       character.setSquad(s.net ? s.players : null, s.net && s.net.selfId);
+      if (current === "battle") writeMenuUrl(false);
     });
     cleanup = function () {
       lobby.dispose();
@@ -479,20 +569,28 @@
     };
     document.addEventListener("keydown", onKey);
 
+    onRoute = onMenuRoute;
+    window.addEventListener("popstate", onRoute);
+    window.addEventListener("hashchange", onRoute);
+
+    routeLock = true;
     if (lobby.invited) {
       showPane("home");
       party.joinCode(lobby.invited);
-    } else if (Sandbox.menuPane === "battle") openBattle();
+    } else if (startRoute && startRoute.pane !== "home") applyMenuRoute();
+    else if (Sandbox.menuPane === "battle") openBattle();
     else if (Sandbox.menuPane === "build") openBuild();
     else {
       showPane("home");
       select(battleButton);
     }
+    routeLock = false;
+    writeMenuUrl(false);
     Sandbox.menuPane = null;
 
     var id = ++backdropId;
     var yard = root.classList.contains("home") ? root : root.querySelector(".home");
-    import("../menu/backdrop.js?v=pk19").then(function (mod) {
+    import("../menu/backdrop.js?v=pk20").then(function (mod) {
       if (id !== backdropId || !yard) return;
       backdrop = mod.startBackdrop(yard);
     }).catch(function (err) {
@@ -590,7 +688,7 @@
       event.stopPropagation();
     });
 
-    var ready = import("../look.js?v=look3").then(function (mod) {
+    var ready = import("../look.js?v=look8").then(function (mod) {
       looks = mod;
       look = mod.loadLook();
       paintChip();
@@ -630,8 +728,37 @@
         row.appendChild(swatches);
         rows.appendChild(row);
       });
+      rows.insertBefore(hatRow(), rows.firstChild);
       rows.appendChild(gunRow());
       refresh();
+    }
+
+    function hatRow() {
+      var row = document.createElement("div");
+      row.className = "char-row";
+      var label = document.createElement("span");
+      label.className = "char-label";
+      label.textContent = "Hat";
+      var choices = document.createElement("div");
+      choices.className = "char-swatches";
+      choices.setAttribute("role", "radiogroup");
+      choices.setAttribute("aria-label", "Hat");
+      looks.HATS.forEach(function (hat) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "char-swatch is-choice";
+        chip.setAttribute("role", "radio");
+        chip.setAttribute("data-part", "hat");
+        chip.setAttribute("data-color", hat.id);
+        chip.textContent = hat.label;
+        chip.addEventListener("click", function () {
+          apply(Object.assign({}, look, { hat: hat.id }));
+        });
+        choices.appendChild(chip);
+      });
+      row.appendChild(label);
+      row.appendChild(choices);
+      return row;
     }
 
     function gunRow() {
@@ -681,20 +808,34 @@
       if (looks) apply(Object.assign(looks.randomLook(), { gun: look.gun }));
     });
     root.querySelector("[data-char-reset]").addEventListener("click", function () {
-      if (looks) apply(Object.assign({}, looks.DEFAULT_LOOK, { gun: look.gun }));
+      if (looks) apply(Object.assign({}, looks.DEFAULT_LOOK, { gun: look.gun, hat: look.hat }));
     });
-
     // The avatar stands beside the main menu, glancing toward it, and turns
     // slowly on the character screen.
     var REST_ANGLE = -0.4;
     var spinning = false;
+    var characterView = false;
+    var rotate = true;
+    var spinButton = root.querySelector("[data-char-spin]");
     var squad = null;
     var selfId = "";
+
+    function syncSpinButton() {
+      spinButton.setAttribute("aria-pressed", rotate ? "true" : "false");
+      spinButton.setAttribute("aria-label", rotate ? "Stop rotation" : "Start rotation");
+    }
+
+    spinButton.addEventListener("click", function () {
+      rotate = !rotate;
+      spinning = characterView && rotate;
+      syncSpinButton();
+      paint();
+    });
 
     // On the main menu during a co-op room, you stand in front with the rest of
     // the squad behind you in join order; the character screen only shows you.
     function lineup() {
-      if (spinning || !squad || !squad.length || !looks) return [look];
+      if (characterView || !squad || !squad.length || !looks) return [look];
       var me = squad.filter(function (p) { return p.id === selfId; })[0] || { name: storedName() || "Soldier", host: false };
       return [{ look: look, name: me.name, badge: me.host ? "Host" : "You" }].concat(
         squad.filter(function (p) { return p.id !== selfId; }).map(function (p) {
@@ -725,7 +866,10 @@
         close();
         return;
       }
-      spinning = view === "character";
+      characterView = view === "character";
+      if (characterView) rotate = true;
+      spinning = characterView && rotate;
+      syncSpinButton();
       paint();
       open();
     }
@@ -736,7 +880,7 @@
       if (preview || loading) return;
       loading = true;
       ready.then(function () {
-        return import("../menu/avatar-preview.js?v=look36");
+        return import("../menu/avatar-preview.js?v=look91");
       }).then(function (mod) {
         loading = false;
         if (isOpen && !preview) {
@@ -1015,13 +1159,14 @@
       if (!net || !net.isHost || starting) return;
       starting = true;
       sync();
-      import("../battle/app.js?v=pk19").then(function (mod) {
+      import("../battle/app.js?v=pk66").then(function (mod) {
         starting = false;
         sync();
         if (!net) return;
         var castle = mod.loadCastle(chosen || null);
         var mode = Sandbox.battleMode === "ctf" ? "ctf" : "survival";
         net.start({
+          id: castle.id,
           name: castle.name,
           pieces: castle.pieces,
           mode: mode,
@@ -1133,7 +1278,7 @@
     }
 
     function loadSession() {
-      return import("../net/session.js?v=ctf3");
+      return import("../net/session.js?v=ctf9");
     }
 
     function host() {
@@ -1288,6 +1433,11 @@
     backdrop = null;
     if (onKey) document.removeEventListener("keydown", onKey);
     onKey = null;
+    if (onRoute) {
+      window.removeEventListener("popstate", onRoute);
+      window.removeEventListener("hashchange", onRoute);
+      onRoute = null;
+    }
     if (cleanup) cleanup();
     cleanup = null;
   }

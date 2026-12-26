@@ -74,3 +74,13 @@ export function unbindFlagBattle() {
   battle = null;
   debugColor = "";
 }
+
+export function debugTeamInfo() {
+  if (!battle || !battle.teamInfo) return null;
+  return battle.teamInfo();
+}
+
+export function setDebugTeamSize(size) {
+  if (!battle || !battle.setTeamSize) return null;
+  return battle.setTeamSize(size);
+}

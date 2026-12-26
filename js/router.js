@@ -7,8 +7,12 @@
     screens[name] = screen;
   };
 
+  function hashParts() {
+    return (location.hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+  }
+
   function hashName() {
-    var name = (location.hash || "").replace(/^#\/?/, "");
+    var name = hashParts()[0] || "menu";
     return screens[name] ? name : "menu";
   }
 
@@ -29,16 +33,20 @@
   Sandbox.go = function (name) {
     if (!screens[name]) name = "menu";
     if (name === currentName) return;
+    // Set the screen hash first so the menu can replace it with the page it opens.
+    if (hashName() !== name) history.pushState({ screen: name }, "", "#/" + name);
     show(name);
-    var url = "#/" + name;
-    if (location.hash !== url) history.pushState({ screen: name }, "", url);
   };
 
   Sandbox.start = function () {
+    var parts = hashParts();
     var name = hashName();
     show(name);
-    var url = "#/" + name;
-    if (location.hash !== url) history.replaceState({ screen: name }, "", url);
+    // Keep a deeper menu path, such as #/menu/battle/ctf, so a refresh can restore it.
+    if (!parts.length || !screens[parts[0]]) {
+      var url = "#/" + name;
+      if (location.hash !== url) history.replaceState({ screen: name }, "", url);
+    }
   };
 
   window.addEventListener("popstate", function () {
