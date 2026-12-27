@@ -4,7 +4,7 @@ import { cleanLook } from "../look.js?v=look8";
 import { PIECE_SIZE } from "../build/bucket.js?v=pk23";
 import { createViewModels } from "./viewmodels.js?v=arsenal19";
 import { createFlagModel } from "./flag.js?v=pk20";
-import { startRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag18";
+import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag19";
 
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
@@ -483,12 +483,25 @@ export function createRemotePlayers(options) {
         avatar.speed = ease(avatar.speed, Math.min(moved, 0.6), 10, dt);
       }
       avatar.last = { x: x, z: z };
+      const latestPose = s[s.length - 1].pose;
+      // A new knockdown can arrive while the delayed view is still standing up.
+      const downAgain = !!(latestPose && latestPose[6]);
+      if (downAgain && avatar.ragdoll && avatar.ragdoll.stand) {
+        const knockPose = latestPose;
+        const fromPose = Number.isFinite(knockPose[11]) && Number.isFinite(knockPose[12]) && Number.isFinite(knockPose[13]);
+        const knock = avatar.knock || knocks.get(avatar.id);
+        resumeRagdoll(avatar, terrain, fromPose ? { x: knockPose[11], y: knockPose[12], z: knockPose[13] } : (knock || {
+          x: -Math.sin(avatar.body.rotation.y) * 0.055,
+          y: 0.03,
+          z: -Math.cos(avatar.body.rotation.y) * 0.055
+        }));
+        avatar.standHold = null;
+      }
       const standing = avatar.ragdoll && avatar.ragdoll.stand;
       if (avatar.standHold) {
-        const latestPose = s[s.length - 1].pose;
         const delayedNear = Math.hypot(x - avatar.standHold.x, z - avatar.standHold.z) < 0.03;
         const stillThere = Math.hypot(latestPose[0] - avatar.standHold.x, latestPose[2] - avatar.standHold.z) < 0.05;
-        if (delayedNear || !stillThere) avatar.standHold = null;
+        if (delayedNear || !stillThere || downAgain) avatar.standHold = null;
       }
       const hold = standing || avatar.standHold;
       if (hold) avatar.group.position.set(hold.x, hold.y, hold.z);
@@ -496,20 +509,21 @@ export function createRemotePlayers(options) {
       avatar.body.rotation.y = hold ? hold.yaw : lerpAngle(p[3], q[3], t);
       avatar.crouch = ease(avatar.crouch, q[5] ? 1 : 0, 12, dt);
       avatar.run = ease(avatar.run, q[8] && !q[5] ? 1 : 0, 8, dt);
-      avatar.down = ease(avatar.down, q[6] ? 1 : 0, 8, dt);
-      avatar.air = ease(avatar.air, q[9] && !q[6] ? 1 : 0, 14, dt);
-      if (q[6]) {
+      avatar.down = ease(avatar.down, q[6] || downAgain ? 1 : 0, 8, dt);
+      avatar.air = ease(avatar.air, q[9] && !q[6] && !downAgain ? 1 : 0, 14, dt);
+      if (q[6] || (downAgain && avatar.ragdoll)) {
         if (!avatar.ragdoll) {
           animate(avatar, p[4] + (q[4] - p[4]) * t, Number.isInteger(q[7]) ? q[7] : 0, 0, dt, !!q[15]);
           const knock = avatar.knock || knocks.get(avatar.id);
-          const fromPose = Number.isFinite(q[11]) && Number.isFinite(q[12]) && Number.isFinite(q[13]);
-          startRagdoll(avatar, terrain, fromPose ? { x: q[11], y: q[12], z: q[13] } : (knock || {
+          const knockPose = downAgain ? latestPose : q;
+          const fromPose = Number.isFinite(knockPose[11]) && Number.isFinite(knockPose[12]) && Number.isFinite(knockPose[13]);
+          startRagdoll(avatar, terrain, fromPose ? { x: knockPose[11], y: knockPose[12], z: knockPose[13] } : (knock || {
             x: -Math.sin(avatar.body.rotation.y) * 0.055,
             y: 0.03,
             z: -Math.cos(avatar.body.rotation.y) * 0.055
           }));
         }
-        if (!avatar.ragdoll.stand) stepRagdoll(avatar.ragdoll, dt);
+        if (avatar.ragdoll && !avatar.ragdoll.stand) stepRagdoll(avatar.ragdoll, dt);
         const pelvis = avatar.ragdoll.pts.pelvis;
         avatar.tag.position.set(pelvis.x - x, pelvis.y - y + 0.02, pelvis.z - z);
       } else {

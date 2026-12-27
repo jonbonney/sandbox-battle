@@ -10,12 +10,12 @@ import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk20";
 import { createWaves } from "./waves.js?v=mp31";
 import { createCarver } from "./carve.js?v=pk20";
 import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk20";
-import { createRemotePlayers } from "./remote-players.js?v=pk94";
+import { createRemotePlayers } from "./remote-players.js?v=pk95";
 import { loadLook } from "../look.js?v=look8";
 import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk22";
 import { bindFlagBattle, unbindFlagBattle, debugHoldColor } from "./flag-hold.js?v=flag5";
-import { STAND_TIME } from "./ragdoll.js?v=rag18";
-import { createBots } from "./bots.js?v=pk45";
+import { STAND_TIME } from "./ragdoll.js?v=rag19";
+import { createBots } from "./bots.js?v=pk47";
 
 export { assignTeams };
 
@@ -524,7 +524,7 @@ export function startBattle(root, hud, options) {
       stunned = false;
       stunRise = 0;
       takenOut(hit.by);
-    } else if (knock && !stunned) {
+    } else if (knock && (!stunned || stunRise > 0)) {
       beginStun();
     }
   }
@@ -787,7 +787,7 @@ export function startBattle(root, hud, options) {
         stunned = false;
         stunRise = 0;
         takenOut(selfId);
-      } else if (knock && !stunned) beginStun();
+      } else if (knock && (!stunned || stunRise > 0)) beginStun();
     },
     onAmmo: hud.setAmmo,
     onSelect: function (index) {

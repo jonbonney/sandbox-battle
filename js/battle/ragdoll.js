@@ -120,13 +120,13 @@ function syncMesh(body) {
 
 // Rigid bodies for the torso, head, arms, and legs, held together by cone-twist
 // joints. The visible pieces copy those bodies, so a limb stays one solid piece.
-export function startRagdoll(avatar, terrain, impulse) {
+export function startRagdoll(avatar, terrain, impulse, rest) {
   const scene = avatar.group.parent;
   if (!scene || avatar.ragdoll) return avatar.ragdoll;
   avatar.group.updateMatrixWorld(true);
 
   const parts = [avatar.head, avatar.armL, avatar.armR, avatar.torso, avatar.legL, avatar.legR];
-  const rest = parts.map(saveRest);
+  if (!rest) rest = parts.map(saveRest);
   const neckP = avatar.head.getWorldPosition(new THREE.Vector3());
   const shoulderLP = avatar.armL.getWorldPosition(new THREE.Vector3());
   const shoulderRP = avatar.armR.getWorldPosition(new THREE.Vector3());
@@ -241,7 +241,7 @@ export function stepRagdoll(rag, dt) {
 
 // Settled once the body is down on the ground and barely moving.
 export function ragdollSettled(rag, terrain) {
-  if (!rag) return false;
+  if (!rag || rag.stand) return false;
   const p = rag.pts.pelvis;
   const ground = terrain ? terrain.heightAt(p.x, p.z, p.y + 0.02) : 0;
   const body = rag.bodies[0];
@@ -258,6 +258,17 @@ function worldPose(object) {
     position: object.getWorldPosition(new THREE.Vector3()),
     quaternion: object.getWorldQuaternion(new THREE.Quaternion())
   };
+}
+
+// A knockdown during the stand-up blend: drop the blend and fall again from the
+// pose the body is in right now, keeping the original standing rest pose.
+export function resumeRagdoll(avatar, terrain, impulse) {
+  const rag = avatar.ragdoll;
+  if (!rag) return startRagdoll(avatar, terrain, impulse);
+  if (!rag.stand) return rag;
+  const rest = rag.rest;
+  avatar.ragdoll = null;
+  return startRagdoll(avatar, terrain, impulse, rest);
 }
 
 // Freeze the fallen pose, then blend each piece toward the standing pose sampled by `sampleStand`.

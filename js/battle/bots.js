@@ -515,20 +515,17 @@ export function createBots(options) {
     return Math.abs(x) <= SAND_X && Math.abs(z) <= SAND_Z;
   }
 
-  // A lane a carrier can run: on the sand, and not into a wall, tower or steep rise.
+  // A lane that stays on the sand. Hills, towers, walls and ramps are walked or
+  // climbed unless the carrier is stuck and no longer closing on home.
   function laneClear(p, mx, mz, dist) {
     const len = Math.hypot(mx, mz);
     if (len < 1e-6) return false;
     mx /= len;
     mz /= len;
-    let prev = p.y;
     for (let s = 0.03; s <= dist; s += 0.03) {
       const x = p.x + mx * s;
       const z = p.z + mz * s;
       if (!onSand(x, z)) return false;
-      const h = terrain.heightAt(x, z, p.y);
-      if (h - p.y > 0.03 || h - prev > 0.02) return false;
-      prev = h;
     }
     return true;
   }
@@ -559,7 +556,8 @@ export function createBots(options) {
     bot.stall = 0;
   }
 
-  // Run home. If something is in the way, or the run stops closing the gap, go around it.
+  // Run home. Hills, towers, walls and ramps are not avoided up front. Go around
+  // only after the carry stops closing on home, or the carrier is stuck.
   function carrySteer(bot, goal, dt) {
     const p = bot.body.position;
     let dx = goal.x - p.x;
@@ -569,8 +567,12 @@ export function createBots(options) {
     dx /= dist;
     dz /= dist;
 
+    const climbing = bot.body.state().climbing;
     if (bot.homeDist == null || dist < bot.homeDist - 0.01) {
       bot.homeDist = dist;
+      bot.stall = 0;
+    } else if (climbing) {
+      // A climb is progress even before the run home gets closer.
       bot.stall = 0;
     } else {
       bot.stall += dt;
@@ -583,16 +585,14 @@ export function createBots(options) {
       return { mx: dx, mz: dz };
     }
 
-    const homeClear = laneClear(p, dx, dz, 0.22) && !bot.body.state().climbing;
-    const wedged = bot.stall > 0.35;
+    const wedged = bot.stall > 0.4;
     if (bot.avoidTime > 0) {
-      // Stay on the way around until the obstacle is behind them and home is open.
-      if (homeClear && bot.avoidTime < 1.5) {
+      // Stay on the way around until home is getting closer again.
+      if (bot.stall <= 0 && bot.avoidTime < 1.5) {
         bot.avoidTime = 0;
-        bot.stall = 0;
         return { mx: dx, mz: dz };
       }
-    } else if (homeClear && !wedged) {
+    } else if (!wedged) {
       return { mx: dx, mz: dz };
     } else {
       beginAvoid(bot, p, dx, dz);
@@ -802,8 +802,9 @@ export function createBots(options) {
       bot.look = 0;
     }
     if (bot.health > 0) {
-      if (knock && !bot.stunned) {
+      if (knock && (!bot.stunned || bot.rising)) {
         bot.stunned = true;
+        bot.rising = false;
         ctf.botDrop(id, bot.body.position);
         bot.body.setDown(true);
         clearKeys(bot);

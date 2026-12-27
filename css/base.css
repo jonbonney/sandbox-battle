@@ -57,6 +57,32 @@ p {
   outline-offset: 3px;
 }
 
+.version-watermark {
+  position: fixed;
+  left: 10px;
+  bottom: 8px;
+  z-index: 40;
+  pointer-events: none;
+  user-select: none;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(8, 12, 10, 0.42);
+  font: 700 11px/1 "Segoe UI", "Trebuchet MS", sans-serif;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+/* Keep the mark above the bottom HUD when those bars reach the left edge. */
+@media (max-width: 900px) {
+  body[data-screen="battle"] .version-watermark {
+    bottom: 136px;
+  }
+  body[data-screen="build"] .version-watermark {
+    bottom: 200px;
+  }
+}
+
 .sand-debug {
   position: fixed;
   top: 12px;
