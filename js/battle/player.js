@@ -29,6 +29,7 @@ export function createPlayer(camera, terrain, spawn, input) {
   let grounded = true;
   let climbing = false;
   let running = false;
+  let runBlocked = false;
   let crouching = false;
   let height = EYE;
   let moving = false;
@@ -131,7 +132,7 @@ export function createPlayer(camera, terrain, spawn, input) {
     crouching = (canMove && !!keys.c) || (crouching && !fits(pos.x, pos.z, pos.y, EYE));
     const eye = down ? CROUCH_EYE * 0.4 : crouching ? CROUCH_EYE : EYE;
     height += (eye - height) * Math.min(1, dt * CROUCH_RATE);
-    running = canMove && !!keys.Shift && forward > 0 && !crouching;
+    running = canMove && !!keys.Shift && forward > 0 && !crouching && !runBlocked;
 
     let wx = fx * forward - fz * side;
     let wz = fz * forward + fx * side;
@@ -199,7 +200,12 @@ export function createPlayer(camera, terrain, spawn, input) {
     const target = pos.y + height + sway;
     eyeY = target > eyeY ? eyeY + (target - eyeY) * Math.min(1, dt * 22) : target;
 
-    camera.position.set(pos.x, eyeY, pos.z);
+    if (down) {
+      // Step back so the fallen body is in view.
+      camera.position.set(pos.x + Math.sin(yaw) * 0.09, pos.y + EYE * 0.62, pos.z + Math.cos(yaw) * 0.09);
+    } else {
+      camera.position.set(pos.x, eyeY, pos.z);
+    }
     camera.rotation.set(pitch, yaw, 0);
   }
 
@@ -213,7 +219,15 @@ export function createPlayer(camera, terrain, spawn, input) {
   }
 
   function setDown(next) {
+    const was = down;
     down = !!next;
+    // Tip the view down so the pull-back shows the fallen body.
+    if (down && !was) pitch = Math.min(pitch, -0.55);
+  }
+
+  function setRunBlocked(next) {
+    runBlocked = !!next;
+    if (runBlocked) running = false;
   }
 
   // Back on its feet at a spawn point.
@@ -234,5 +248,5 @@ export function createPlayer(camera, terrain, spawn, input) {
     window.removeEventListener("blur", clearKeys);
   }
 
-  return { update: update, look: look, face: face, kick: kick, setEnabled: setEnabled, setDown: setDown, teleport: teleport, state: state, dispose: dispose, position: pos };
+  return { update: update, look: look, face: face, kick: kick, setEnabled: setEnabled, setDown: setDown, setRunBlocked: setRunBlocked, teleport: teleport, state: state, dispose: dispose, position: pos };
 }

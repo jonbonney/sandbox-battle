@@ -30,6 +30,43 @@ body[data-screen="battle"] {
   pointer-events: none;
 }
 
+.heal-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  pointer-events: none;
+}
+
+.heal-ring[hidden] {
+  display: none;
+}
+
+.heal-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.heal-ring circle {
+  fill: none;
+  stroke-width: 3.5;
+}
+
+.heal-ring-track {
+  stroke: rgba(255, 255, 255, 0.28);
+}
+
+.heal-ring-fill {
+  stroke: #7dce4a;
+  stroke-linecap: round;
+  stroke-dasharray: 163.363;
+  stroke-dashoffset: 163.363;
+}
+
 .battle-screen .hotbar {
   bottom: 18px;
   gap: 8px;
@@ -43,7 +80,7 @@ body[data-screen="battle"] {
 }
 
 .battle-screen .hotbar-slot {
-  min-width: 88px;
+  min-width: 68px;
   padding: 10px 10px 8px;
   border: 2px solid transparent;
   border-radius: 12px;
@@ -112,6 +149,18 @@ body[data-screen="battle"] {
 
 .battle-screen .hotbar .hotbar-icon.bat {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 18'%3E%3Cg stroke='%233e2614' stroke-width='1' stroke-linejoin='round'%3E%3Cg transform='rotate(-14 23 9)'%3E%3Cpath d='M4 7.8 L18 7.1 Q30 4.6 41 4.3 A4.2 4.2 0 0 1 41 12.7 Q30 12.4 18 9.9 L4 10.2 Z' fill='%23d6a061'/%3E%3Crect x='5' y='7.3' width='10' height='3.4' rx='0.6' fill='%232b2b33'/%3E%3Cellipse cx='3' cy='9' rx='1.7' ry='2.7' fill='%23d6a061'/%3E%3Cpath d='M20 7.7 Q30 5.9 40.5 5.7' stroke='%23f2cc96' stroke-linecap='round'/%3E%3Cpath d='M24 10.4 Q32 11.2 40 11.2' stroke='%23b07a3e' stroke-width='0.6' fill='none'/%3E%3Cpath d='M7.5 7.6 L9 10.4 M11 7.6 L12.5 10.4' stroke='%234a4a55' stroke-width='0.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+}
+
+.battle-screen .hotbar .hotbar-icon.medkit {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 18'%3E%3Cg stroke='%234a100c' stroke-width='1' stroke-linejoin='round'%3E%3Crect x='14' y='4.2' width='18' height='12.2' rx='2' fill='%23c81e16'/%3E%3Cpath d='M19 4.2 V2.4 h8 V4.2' fill='none' stroke='%237a1210' stroke-width='1.4'/%3E%3Crect x='17.4' y='7' width='11.2' height='7.2' rx='0.6' fill='%23e1261c'/%3E%3Cpath d='M23 8.1 v4.9 M20.6 10.55 h4.8' stroke='%23f7f7f7' stroke-width='1.6' stroke-linecap='square'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.battle-screen .hotbar .hotbar-icon.frag {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 18'%3E%3Cg stroke='%23242a18' stroke-width='1' stroke-linejoin='round'%3E%3Ccircle cx='23' cy='10.2' r='6.2' fill='%233f4a28'/%3E%3Crect x='19.2' y='2.4' width='7.6' height='3.2' rx='0.8' fill='%232a321c'/%3E%3Cpath d='M27.4 4.2 h4.2 a2.2 2.2 0 0 1 0 4.4' fill='none' stroke='%23c5c9ce' stroke-width='1.2'/%3E%3Cpath d='M25.6 6.2 l3.4 3.2' stroke='%23c5c9ce' stroke-width='1.1'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.battle-screen .hotbar .hotbar-icon.smoke {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 18'%3E%3Cg stroke='%23343a3e' stroke-width='1' stroke-linejoin='round'%3E%3Ccircle cx='23' cy='10.2' r='6.2' fill='%238d9398'/%3E%3Crect x='19.2' y='2.4' width='7.6' height='3.2' rx='0.8' fill='%23d8dde0'/%3E%3Cpath d='M27.4 4.2 h4.2 a2.2 2.2 0 0 1 0 4.4' fill='none' stroke='%23c5c9ce' stroke-width='1.2'/%3E%3Cpath d='M25.6 6.2 l3.4 3.2' stroke='%23c5c9ce' stroke-width='1.1'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 .ammo-name {
@@ -447,6 +496,8 @@ body[data-screen="battle"] {
 .hud-badge.heart { background: linear-gradient(#ff7a6b, #e5372a); }
 .hud-badge.flag { background: linear-gradient(#6ec4ff, #2f7fd6); }
 .hud-badge.bug { background: linear-gradient(#a6dd5a, #5d9d2a); }
+.hud-badge.target.is-red { background: linear-gradient(#ff7a6b, #e5483b); }
+.hud-badge.target.is-blue { background: linear-gradient(#6aa4f0, #3f7de0); }
 
 .health-body {
   display: flex;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag5";
-import { createSandTools } from "../build/bucket.js?v=pk20";
+import { createSandTools } from "../build/bucket.js?v=pk23";
 import { loadCastle } from "../battle/app.js?v=pk20";
 
 const ORBIT_RADIUS = 2.35;

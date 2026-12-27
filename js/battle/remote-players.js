@@ -1,13 +1,17 @@
 import * as THREE from "three";
-import { npcParts, createWornHat } from "../build/npc.js?v=look53";
+import { npcParts, createWornHat } from "../build/npc.js?v=look61";
 import { cleanLook } from "../look.js?v=look8";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk20";
-import { createViewModels } from "./viewmodels.js?v=arsenal16";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk23";
+import { createViewModels } from "./viewmodels.js?v=arsenal19";
 import { createFlagModel } from "./flag.js?v=pk20";
+import { startRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag18";
+
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
 const DELAY = 110;
 const KEEP = 1000;
+// A pose jump bigger than a stride is a respawn or other teleport, not a step.
+const TELEPORT = 0.35;
 const TAG_HEIGHT = PIECE_SIZE.figureHeight * 1.25;
 // The figure is modelled 100 units tall.
 const UNIT = PIECE_SIZE.figureHeight / 100;
@@ -21,7 +25,7 @@ const NECK_Y = 60;
 const HAND = new THREE.Vector3(4, -20, 2);
 const ITEM_SCALE = 90;
 // Weapon slots, in the order the arsenal uses.
-const ITEMS = ["mg", "shotgun", "rocket", "ray", "bat"];
+const ITEMS = ["mg", "shotgun", "rocket", "ray", "bat", "medkit", "frag", "smoke"];
 // Ground speeds (world units per second) for the walk and run cycles.
 const WALK_SPEED = 0.14;
 const MOVING = 0.02;
@@ -76,6 +80,9 @@ const PIVOTS = {
 
 export function createRemotePlayers(options) {
   const scene = options.scene;
+  const terrain = options.terrain || null;
+  let corpseId = null;
+  const knocks = new Map();
   const geometry = new THREE.SphereGeometry(1, 16, 12);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.68 });
   const viewModels = createViewModels();
@@ -255,7 +262,8 @@ export function createRemotePlayers(options) {
       armL: armL, armR: armR, legL: legL, legR: legR, items: items, flags: flagHolders, hitbox: hitbox, tag: tag, flash: flash, hat: hat,
       samples: [], crouch: 0, down: 0, run: 0, air: 0, speed: 0, stride: 0,
       weapon: 0, flashTime: 0, kick: 0, swing: -1,
-      last: null, name: info.name, color: info.color, look: JSON.stringify(info.look || null)
+      last: null, name: info.name, color: info.color, look: JSON.stringify(info.look || null),
+      ragdoll: null, knock: knocks.get(id) || null, warpAt: 0
     };
     avatars.set(id, avatar);
     return avatar;
@@ -264,6 +272,8 @@ export function createRemotePlayers(options) {
   function remove(id) {
     const avatar = avatars.get(id);
     if (!avatar) return;
+    stopRagdoll(avatar);
+    knocks.delete(id);
     scene.remove(avatar.group);
     avatar.group.traverse(function (node) {
       if (node.isInstancedMesh) node.dispose();
@@ -280,6 +290,7 @@ export function createRemotePlayers(options) {
     roster.clear();
     list.forEach(function (p) { if (p.id !== selfId) roster.set(p.id, p); });
     Array.from(avatars.keys()).forEach(function (id) {
+      if (id === corpseId) return;
       const info = roster.get(id);
       const avatar = avatars.get(id);
       if (!info || info.name !== avatar.name || info.color !== avatar.color || JSON.stringify(info.look || null) !== avatar.look) remove(id);
@@ -287,13 +298,74 @@ export function createRemotePlayers(options) {
     });
   }
 
-  // [x, y, z, yaw, pitch, crouch, down, weapon, running, airborne, flag carried (0 none, 1 red, 2 blue)]
+  // Our own body, shown only while we are down.
+  function setCorpse(info) {
+    if (corpseId && (!info || info.id !== corpseId)) {
+      remove(corpseId);
+      corpseId = null;
+    }
+    if (!info) return;
+    corpseId = info.id;
+    roster.set(info.id, info);
+    const avatar = avatars.get(info.id) || create(info.id);
+    avatar.tag.visible = false;
+  }
+
+  // Shot knockback, in world units per second, used when this soldier ragdolls.
+  function setKnock(id, impulse) {
+    if (!impulse) {
+      knocks.delete(id);
+      const avatar = avatars.get(id);
+      if (avatar) avatar.knock = null;
+      return;
+    }
+    knocks.set(id, impulse);
+    const avatar = avatars.get(id);
+    if (avatar) avatar.knock = impulse;
+  }
+
+  // Where a ragdoll is, and whether it has come to rest on the ground.
+  function ragdollState(id) {
+    const avatar = avatars.get(id);
+    if (!avatar || !avatar.ragdoll) return null;
+    const p = avatar.ragdoll.pts.pelvis;
+    return { x: p.x, y: p.y, z: p.z, settled: ragdollSettled(avatar.ragdoll, terrain) };
+  }
+
+  // Pelvis of our fallen body, so the death camera can stay with it.
+  function corpsePoint() {
+    const avatar = corpseId && avatars.get(corpseId);
+    if (!avatar) return null;
+    if (avatar.ragdoll) {
+      const p = avatar.ragdoll.pts.pelvis;
+      return { x: p.x, y: p.y, z: p.z };
+    }
+    return { x: avatar.group.position.x, y: avatar.group.position.y + 0.02, z: avatar.group.position.z };
+  }
+
+  // Latest feet, even if that soldier is already down.
+  function spotOf(id) {
+    const avatar = avatars.get(id);
+    if (!avatar || !avatar.samples.length) return null;
+    const p = avatar.samples[avatar.samples.length - 1].pose;
+    return { id: id, x: p[0], y: p[1], z: p[2], weapon: p[7] };
+  }
+
+  // [x, y, z, yaw, pitch, crouch, down, weapon, running, airborne, flag carried, knock x, knock y, knock z]
   function setPose(id, pose) {
     if (!roster.has(id)) return;
     const avatar = avatars.get(id) || create(id);
     const now = performance.now();
+    const prev = avatar.samples.length ? avatar.samples[avatar.samples.length - 1].pose : null;
     avatar.samples.push({ time: now, pose: pose });
     while (avatar.samples.length > 2 && now - avatar.samples[0].time > KEEP) avatar.samples.shift();
+    // Hide before the delayed view can slide them across to the new spot.
+    if (prev && Math.hypot(pose[0] - prev[0], pose[1] - prev[1], pose[2] - prev[2]) > TELEPORT) {
+      avatar.warpAt = now;
+      avatar.group.visible = false;
+      if (avatar.ragdoll) stopRagdoll(avatar);
+      avatar.standHold = null;
+    }
   }
 
   function lerpAngle(a, b, t) {
@@ -308,7 +380,7 @@ export function createRemotePlayers(options) {
 
   // Limbs for this frame: a walk or run cycle scaled by ground speed, the head
   // and right arm following where they look, and a crouch that drops the hips.
-  function animate(avatar, pitch, weapon, carrying, dt) {
+  function animate(avatar, pitch, weapon, carrying, dt, reloading) {
     const air = avatar.air;
     const ground = 1 - air;
     const moving = avatar.speed > MOVING ? Math.min(1.6, avatar.speed / WALK_SPEED) : 0;
@@ -333,6 +405,7 @@ export function createRemotePlayers(options) {
     avatar.head.rotation.x = -look * 0.8 - avatar.torso.rotation.x * 0.6;
 
     const melee = ITEMS[weapon] === "bat";
+    const kit = ITEMS[weapon] === "medkit" || ITEMS[weapon] === "frag" || ITEMS[weapon] === "smoke";
     const aim = -look - avatar.torso.rotation.x;
     if (avatar.swing >= 0) avatar.swing += dt;
     if (avatar.swing >= SWING_TIME || !melee) avatar.swing = -1;
@@ -347,16 +420,17 @@ export function createRemotePlayers(options) {
       const arm = swingPose(avatar.swing / SWING_TIME);
       avatar.armR.rotation.set(arm[0], 0, arm[1]);
       avatar.armL.rotation.set(arm[0] + 0.2, 0, 0.5);
-    } else if (melee) {
-      // Bat up on the shoulder, swinging a little with the stride.
-      avatar.armR.rotation.set(-0.9 + swing * 0.15, 0, 0.15);
+    } else if (melee || kit) {
+      // Bat up on the shoulder, or the medkit held out in one hand.
+      avatar.armR.rotation.set((kit ? -1.15 : -0.9) + swing * 0.15, 0, 0.15);
       avatar.armL.rotation.set(swing * 0.8 - air * 0.6, 0, -0.1 - air * 0.5);
     } else {
       // Gun held out front along the line of sight, steadied by the left hand,
       // kicking up a little with each shot.
       const kick = avatar.kick * (ITEMS[weapon] === "mg" ? 0.15 : 0.4);
-      avatar.armR.rotation.set(-Math.PI / 2 + aim + swing * 0.05 - kick, 0, 0);
-      avatar.armL.rotation.set(-1.25 + aim * 0.8 + swing * 0.05 - kick, 0, 0.55);
+      const dip = reloading ? 0.55 : 0;
+      avatar.armR.rotation.set(-Math.PI / 2 + aim + swing * 0.05 - kick + dip, 0, 0);
+      avatar.armL.rotation.set(-1.25 + aim * 0.8 + swing * 0.05 - kick + dip * 0.4, 0, 0.55);
     }
     avatar.weapon = weapon;
     avatar.flags.forEach(function (holder, i) { holder.visible = carrying === i + 1; });
@@ -377,6 +451,18 @@ export function createRemotePlayers(options) {
     avatars.forEach(function (avatar) {
       const s = avatar.samples;
       if (!s.length) return;
+      if (avatar.warpAt) {
+        if (at < avatar.warpAt) {
+          avatar.group.visible = false;
+          return;
+        }
+        while (s.length > 1 && s[0].time < avatar.warpAt) s.shift();
+        avatar.warpAt = 0;
+        avatar.last = null;
+        avatar.speed = 0;
+        if (avatar.ragdoll) stopRagdoll(avatar);
+        avatar.standHold = null;
+      }
       let a = s[0];
       let b = s[0];
       for (let i = 0; i < s.length; i++) {
@@ -397,16 +483,83 @@ export function createRemotePlayers(options) {
         avatar.speed = ease(avatar.speed, Math.min(moved, 0.6), 10, dt);
       }
       avatar.last = { x: x, z: z };
-      avatar.group.position.set(x, y, z);
-      avatar.body.rotation.y = lerpAngle(p[3], q[3], t);
+      const standing = avatar.ragdoll && avatar.ragdoll.stand;
+      if (avatar.standHold) {
+        const latestPose = s[s.length - 1].pose;
+        const delayedNear = Math.hypot(x - avatar.standHold.x, z - avatar.standHold.z) < 0.03;
+        const stillThere = Math.hypot(latestPose[0] - avatar.standHold.x, latestPose[2] - avatar.standHold.z) < 0.05;
+        if (delayedNear || !stillThere) avatar.standHold = null;
+      }
+      const hold = standing || avatar.standHold;
+      if (hold) avatar.group.position.set(hold.x, hold.y, hold.z);
+      else avatar.group.position.set(x, y, z);
+      avatar.body.rotation.y = hold ? hold.yaw : lerpAngle(p[3], q[3], t);
       avatar.crouch = ease(avatar.crouch, q[5] ? 1 : 0, 12, dt);
       avatar.run = ease(avatar.run, q[8] && !q[5] ? 1 : 0, 8, dt);
       avatar.down = ease(avatar.down, q[6] ? 1 : 0, 8, dt);
       avatar.air = ease(avatar.air, q[9] && !q[6] ? 1 : 0, 14, dt);
-      animate(avatar, p[4] + (q[4] - p[4]) * t, Number.isInteger(q[7]) ? q[7] : 0, q[6] ? 0 : q[10] | 0, dt);
-      avatar.body.rotation.x = -avatar.down * Math.PI / 2;
-      avatar.body.position.y = avatar.down * 0.003;
-      avatar.tag.position.y = TAG_HEIGHT * (1 - avatar.crouch * 0.25) * (1 - avatar.down * 0.7);
+      if (q[6]) {
+        if (!avatar.ragdoll) {
+          animate(avatar, p[4] + (q[4] - p[4]) * t, Number.isInteger(q[7]) ? q[7] : 0, 0, dt, !!q[15]);
+          const knock = avatar.knock || knocks.get(avatar.id);
+          const fromPose = Number.isFinite(q[11]) && Number.isFinite(q[12]) && Number.isFinite(q[13]);
+          startRagdoll(avatar, terrain, fromPose ? { x: q[11], y: q[12], z: q[13] } : (knock || {
+            x: -Math.sin(avatar.body.rotation.y) * 0.055,
+            y: 0.03,
+            z: -Math.cos(avatar.body.rotation.y) * 0.055
+          }));
+        }
+        if (!avatar.ragdoll.stand) stepRagdoll(avatar.ragdoll, dt);
+        const pelvis = avatar.ragdoll.pts.pelvis;
+        avatar.tag.position.set(pelvis.x - x, pelvis.y - y + 0.02, pelvis.z - z);
+      } else {
+        const pitch = p[4] + (q[4] - p[4]) * t;
+        const weapon = Number.isInteger(q[7]) ? q[7] : 0;
+        const carrying = q[10] | 0;
+        if (avatar.ragdoll && !avatar.ragdoll.stand) {
+          const pelvis = avatar.ragdoll.pts.pelvis;
+          const latest = s[s.length - 1].pose;
+          // A respawn jumps back to base. A rocket recovery stands up where the body landed.
+          if (!latest[6] && Math.hypot(pelvis.x - latest[0], pelvis.z - latest[2]) < 0.2) {
+            const ground = terrain ? terrain.heightAt(pelvis.x, pelvis.z, pelvis.y + 0.02) : latest[1];
+            const yaw = latest[3];
+            avatar.group.position.set(pelvis.x, ground, pelvis.z);
+            avatar.body.rotation.y = yaw;
+            beginStand(avatar, function () {
+              animate(avatar, latest[4], Number.isInteger(latest[7]) ? latest[7] : 0, latest[10] | 0, 0);
+              avatar.body.rotation.x = 0;
+              avatar.body.position.y = 0;
+              avatar.group.updateMatrixWorld(true);
+              return [avatar.head, avatar.armL, avatar.armR, avatar.torso, avatar.legL, avatar.legR].map(function (part) {
+                return {
+                  position: part.getWorldPosition(new THREE.Vector3()),
+                  quaternion: part.getWorldQuaternion(new THREE.Quaternion())
+                };
+              });
+            });
+            if (avatar.ragdoll && avatar.ragdoll.stand) {
+              avatar.ragdoll.stand.x = pelvis.x;
+              avatar.ragdoll.stand.y = ground;
+              avatar.ragdoll.stand.z = pelvis.z;
+              avatar.ragdoll.stand.yaw = yaw;
+              avatar.standHold = avatar.ragdoll.stand;
+            }
+          } else if (!latest[6]) stopRagdoll(avatar);
+        }
+        if (avatar.ragdoll && avatar.ragdoll.stand) {
+          if (stepStand(avatar, dt)) stopRagdoll(avatar);
+          const pelvis = avatar.ragdoll && avatar.ragdoll.pts.pelvis;
+          if (pelvis) avatar.tag.position.set(pelvis.x - avatar.group.position.x, pelvis.y - avatar.group.position.y + 0.02, pelvis.z - avatar.group.position.z);
+        }
+        if (!avatar.ragdoll) {
+          avatar.knock = null;
+          knocks.delete(avatar.id);
+          animate(avatar, pitch, weapon, carrying, dt, !!q[15]);
+          avatar.body.rotation.x = 0;
+          avatar.body.position.y = 0;
+          avatar.tag.position.y = TAG_HEIGHT * (1 - avatar.crouch * 0.25);
+        }
+      }
       avatar.flash.visible = avatar.flashTime > 0;
       if (avatar.flash.visible) avatar.flash.position.copy(muzzleOf(avatar, spot)).sub(avatar.group.position);
     });
@@ -420,7 +573,7 @@ export function createRemotePlayers(options) {
     const key = ITEMS[shot.w];
     if (key === "bat") {
       avatar.swing = 0;
-    } else if (key) {
+    } else if (key && key !== "medkit") {
       avatar.kick = 1;
       avatar.flashTime = FLASH_TIME;
       avatar.flash.material = key === "ray" ? flashRay : flashFire;
@@ -429,36 +582,84 @@ export function createRemotePlayers(options) {
     return muzzleOf(avatar, new THREE.Vector3(), shot.w);
   }
 
-  // The nearest soldier along a ray who's up and passes the filter (by id).
+  function latestPose(avatar) {
+    const s = avatar.samples;
+    return s.length ? s[s.length - 1].pose : null;
+  }
+
+  // Down, and not flagged as still alive: a corpse, which shots pass through.
+  function corpsePose(pose) {
+    return !!(pose && pose[6] && !pose[14]);
+  }
+
+  function ownerOf(object) {
+    let found = null;
+    avatars.forEach(function (avatar) {
+      if (found) return;
+      if (avatar.hitbox === object) found = avatar;
+      if (!avatar.ragdoll) return;
+      avatar.ragdoll.parts.forEach(function (part) {
+        part.traverse(function (node) {
+          if (node === object) found = avatar;
+        });
+      });
+    });
+    return found;
+  }
+
+  // The nearest soldier along a ray who can still be hit and passes the filter (by id).
+  // Living ragdolls stay hittable; bodies that are already out do not.
   const ray = new THREE.Raycaster();
   function hitTest(origin, direction, far, filter) {
-    const boxes = [];
+    const targets = [];
     avatars.forEach(function (avatar) {
-      const s = avatar.samples;
-      if (!avatar.group.visible || !s.length || s[s.length - 1].pose[6]) return;
+      const pose = latestPose(avatar);
+      if (!avatar.group.visible || !pose || corpsePose(pose)) return;
       if (filter && !filter(avatar.id)) return;
+      if (pose[6] && avatar.ragdoll && !avatar.ragdoll.stand) {
+        avatar.ragdoll.parts.forEach(function (part) {
+          part.updateMatrixWorld(true);
+          targets.push(part);
+        });
+        return;
+      }
       avatar.group.updateMatrixWorld(true);
-      boxes.push(avatar.hitbox);
+      targets.push(avatar.hitbox);
     });
-    if (!boxes.length) return null;
+    if (!targets.length) return null;
     ray.set(origin, direction);
     ray.far = far;
-    const hits = ray.intersectObjects(boxes, false);
-    if (!hits.length) return null;
-    return { point: hits[0].point, distance: hits[0].distance, id: hits[0].object.userData.id };
+    const hits = ray.intersectObjects(targets, true);
+    for (let i = 0; i < hits.length; i++) {
+      const avatar = ownerOf(hits[i].object);
+      if (avatar) return { point: hits[i].point, distance: hits[i].distance, id: avatar.id };
+    }
+    return null;
   }
 
   function count() {
     return avatars.size;
   }
 
-  // Where each teammate who's still up is right now (newest pose, feet).
+  // Where each living teammate is right now. Standing soldiers use their feet.
+  // A living ragdoll uses the fallen body, with y brought back to feet height.
   function positions() {
     const out = [];
     avatars.forEach(function (avatar) {
-      const s = avatar.samples;
-      if (!s.length) return;
-      const p = s[s.length - 1].pose;
+      if (avatar.id === corpseId) return;
+      const p = latestPose(avatar);
+      if (!p || corpsePose(p)) return;
+      if (p[6] && avatar.ragdoll) {
+        const pelvis = avatar.ragdoll.pts.pelvis;
+        out.push({
+          id: avatar.id,
+          x: pelvis.x,
+          y: pelvis.y - PIECE_SIZE.figureHeight / 2,
+          z: pelvis.z,
+          prone: true
+        });
+        return;
+      }
       if (p[6]) return;
       out.push({ id: avatar.id, x: p[0], y: p[1], z: p[2] });
     });
@@ -484,7 +685,7 @@ export function createRemotePlayers(options) {
   }
 
   return {
-    setRoster: setRoster, setPose: setPose, update: update, fired: fired,
+    setRoster: setRoster, setPose: setPose, setCorpse: setCorpse, setKnock: setKnock, spot: spotOf, corpsePoint: corpsePoint, ragdollState: ragdollState, update: update, fired: fired,
     count: count, positions: positions, hitTest: hitTest, dispose: dispose
   };
 }

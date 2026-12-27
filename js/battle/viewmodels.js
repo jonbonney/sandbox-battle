@@ -152,6 +152,44 @@ export function createViewModels() {
     return { group: g, base: new THREE.Vector3(0.18, -0.17, -0.45), flash: flash, moving: cell, home: cell.position.clone(), tip: tip };
   }
 
+  function grenade(bodyColor, bandColor) {
+    const g = new THREE.Group();
+    const body = mat(bodyColor, { roughness: 0.55 });
+    const band = mat(bandColor, { roughness: 0.45 });
+    const steel = mat("#c5c9ce", { roughness: 0.35, metalness: 0.55 });
+    const nade = new THREE.Group();
+    part(nade, new THREE.SphereGeometry(0.042, 16, 12), body, 0, 0, 0);
+    part(nade, new THREE.CylinderGeometry(0.026, 0.03, 0.018, 12), band, 0, 0.036, 0);
+    part(nade, new THREE.BoxGeometry(0.01, 0.034, 0.006), steel, 0.02, 0.02, 0.028);
+    part(nade, new THREE.TorusGeometry(0.014, 0.0035, 8, 14), steel, 0.028, 0.048, 0);
+    g.add(nade);
+    g.rotation.z = 0.25;
+    g.scale.setScalar(0.95);
+    return { group: g, base: new THREE.Vector3(0.13, -0.15, -0.36), nade: nade };
+  }
+
+  // Red IFAK pouch. The patch is a white cross on red, never a red cross on white.
+  function medkit() {
+    const g = new THREE.Group();
+    const pouch = mat("#c81e16", { roughness: 0.55 });
+    const flap = mat("#a81612", { roughness: 0.5 });
+    const patch = mat("#e1261c", { roughness: 0.42 });
+    const cross = mat("#f7f7f7", { roughness: 0.35 });
+    const strap = mat("#7a1210", { roughness: 0.6 });
+    part(g, new THREE.BoxGeometry(0.12, 0.086, 0.052), pouch, 0, 0, 0);
+    part(g, new THREE.BoxGeometry(0.124, 0.028, 0.056), flap, 0, 0.03, 0);
+    part(g, new THREE.BoxGeometry(0.048, 0.012, 0.012), strap, 0, 0.052, 0);
+    part(g, new THREE.BoxGeometry(0.012, 0.022, 0.012), strap, -0.018, 0.046, 0);
+    part(g, new THREE.BoxGeometry(0.012, 0.022, 0.012), strap, 0.018, 0.046, 0);
+    part(g, new THREE.BoxGeometry(0.078, 0.078, 0.008), patch, 0, -0.006, 0.03);
+    part(g, new THREE.BoxGeometry(0.018, 0.056, 0.01), cross, 0, -0.006, 0.036);
+    part(g, new THREE.BoxGeometry(0.056, 0.018, 0.01), cross, 0, -0.006, 0.036);
+    g.rotation.y = -0.35;
+    g.rotation.x = 0.12;
+    g.scale.setScalar(0.72);
+    return { group: g, base: new THREE.Vector3(0.12, -0.16, -0.4) };
+  }
+
   function bat() {
     const g = new THREE.Group();
     const stick = new THREE.Group();
@@ -200,7 +238,10 @@ export function createViewModels() {
     shotgun: shotgun(),
     rocket: rocketLauncher(),
     ray: rayGun(),
-    bat: bat()
+    bat: bat(),
+    medkit: medkit(),
+    frag: grenade("#3f4a28", "#2a321c"),
+    smoke: grenade("#8d9398", "#d8dde0")
   };
   const flag = flagHold();
 

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SANDBOX, sandHeight } from "./sandbox.js?v=flag5";
 import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
-import { createNpcModel } from "./npc.js?v=rig1";
+import { createNpcModel } from "./npc.js?v=rig9";
 import { createHutModel, HUT } from "./hut.js?v=mp31";
 import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp31";
 import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk9";

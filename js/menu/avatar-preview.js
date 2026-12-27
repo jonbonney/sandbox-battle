@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { npcParts, createWornHat } from "../build/npc.js?v=look53";
+import { npcParts, createWornHat } from "../build/npc.js?v=look61";
 import { createViewModels } from "../battle/viewmodels.js?v=arsenal16";
 
 // The player's explorer on a stand: turning slowly, or at rest facing `rest`

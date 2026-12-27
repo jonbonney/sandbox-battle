@@ -5,7 +5,10 @@
     { icon: "shotgun", label: "Shotgun" },
     { icon: "rocket", label: "Rockets" },
     { icon: "ray", label: "Ray gun" },
-    { icon: "bat", label: "Bat" }
+    { icon: "bat", label: "Bat" },
+    { icon: "medkit", label: "Medkit" },
+    { icon: "frag", label: "Frag" },
+    { icon: "smoke", label: "Smoke" }
   ];
   var ICON_HEART =
     '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.7 3.8 4.2 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></svg>';
@@ -14,6 +17,11 @@
   var ICON_BUG =
     '<svg viewBox="0 0 24 24"><path d="M6.5 10 3 8M6 14H2.5M6.5 18 3 20M17.5 10 21 8M18 14h3.5M17.5 18l3.5 2M10.5 4 9 2M13.5 4 15 2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
     '<circle cx="12" cy="6.5" r="3.2" fill="currentColor"/><ellipse cx="12" cy="14.5" rx="6" ry="6.8" fill="currentColor"/></svg>';
+  var ICON_TARGET =
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="2.2"/>' +
+    '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/>' +
+    '<circle cx="12" cy="12" r="1.5" fill="currentColor"/>' +
+    '<path d="M12 2.2v3.4M12 18.4v3.4M2.2 12h3.4M18.4 12h3.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 
   Sandbox.registerScreen("battle", {
     title: function () { return "Battle · Sandbox Battle"; },
@@ -23,6 +31,10 @@
       screen.innerHTML =
         '<canvas tabindex="0" aria-label="Battle view"></canvas>' +
         '<div class="crosshair" aria-hidden="true"></div>' +
+        '<div class="heal-ring" data-heal-ring hidden aria-hidden="true">' +
+        '  <svg viewBox="0 0 64 64"><circle class="heal-ring-track" cx="32" cy="32" r="26"></circle>' +
+        '  <circle class="heal-ring-fill" data-heal-fill cx="32" cy="32" r="26"></circle></svg>' +
+        "</div>" +
         '<div class="hurt-flash" data-hurt aria-hidden="true"></div>' +
         '<div class="health" aria-label="Health">' +
         '  <span class="hud-badge heart" aria-hidden="true">' + ICON_HEART + "</span>" +
@@ -79,6 +91,7 @@
         '    <p class="battle-castle" data-battle-castle></p>' +
         '    <p class="battle-result" data-battle-result hidden></p>' +
         '    <button type="button" class="build-back" data-battle-play>Play</button>' +
+        '    <button type="button" class="build-back" data-ctf-team hidden>Change teams</button>' +
         '    <div class="coop" data-coop hidden>' +
         '      <p class="coop-title">Co-op</p>' +
         '      <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
@@ -89,7 +102,7 @@
         '    <button type="button" class="build-back" data-go="menu">Exit Battle</button>' +
         '    <div data-music></div>' +
         '    <p class="battle-goal" data-battle-goal>Plant your flag, then defend it. Bugs will go after you and the flag. If the flag falls or you do, it\'s over. Clearing a wave refills ammo and heals you.</p>' +
-        '    <p class="battle-controls">WASD move · Mouse look · Space jump · Shift run · C crouch · Walk into a wall to climb · Left click shoot · R reload · 1–5 or scroll to switch weapons · Esc pause</p>' +
+        '    <p class="battle-controls">WASD move · Mouse look · Space jump · Shift run · C crouch · Walk into a wall to climb · Left click shoot · R reload · 1–8 or scroll to switch weapons · Esc pause</p>' +
         '    <p class="build-menu-status" data-battle-status hidden></p>' +
         "  </div>" +
         "</div>" +
@@ -105,11 +118,15 @@
       var title = root.querySelector("[data-battle-title]");
       var status = root.querySelector("[data-battle-status]");
       var playButton = root.querySelector("[data-battle-play]");
+      var teamButton = root.querySelector("[data-ctf-team]");
       var magText = root.querySelector("[data-ammo-mag]");
       var reserveText = root.querySelector("[data-ammo-reserve]");
       var ammoStatus = root.querySelector("[data-ammo-status]");
       var nameText = root.querySelector("[data-ammo-name]");
       var ammoBox = root.querySelector(".ammo");
+      var healRing = root.querySelector("[data-heal-ring]");
+      var healFill = root.querySelector("[data-heal-fill]");
+      var healLength = 2 * Math.PI * 26;
       var healthFill = root.querySelector("[data-health-fill]");
       var healthValue = root.querySelector("[data-health-value]");
       var healthBox = root.querySelector(".health");
@@ -133,6 +150,8 @@
       var lastFlag = -1;
       var killCount = root.querySelector("[data-kills]");
       var killLabel = root.querySelector("[data-kills-label]");
+      var killBadge = root.querySelector(".kill-count .hud-badge");
+      var killBox = root.querySelector(".kill-count");
       var teamChip = root.querySelector("[data-team]");
       var killFeed = root.querySelector("[data-kill-feed]");
       var feedTimers = [];
@@ -196,7 +215,9 @@
           magText.textContent = ammo.mag;
           reserveText.textContent = ammo.reserve === Infinity ? "∞" : ammo.reserve;
           magText.classList.toggle("is-low", !ammo.melee && ammo.mag <= Math.floor(ammo.magSize / 5));
-          if (ammo.melee) ammoStatus.textContent = "Click to swing";
+          if (ammo.heal) ammoStatus.textContent = "Hold click to heal";
+          else if (ammo.melee) ammoStatus.textContent = "Click to swing";
+          else if (ammo.thrown && ammo.mag > 0) ammoStatus.textContent = (ammo.overhand ? "Overhand" : "Underhand") + " · Click to throw · Right click to swap";
           else if (ammo.reloading) ammoStatus.textContent = "Reloading…";
           else if (ammo.mag === 0 && ammo.reserve === 0) ammoStatus.textContent = "Out of ammo";
           else if (ammo.mag === 0) ammoStatus.textContent = "Press R to reload";
@@ -218,6 +239,17 @@
           status.hidden = !message;
           status.textContent = message || "";
           if (!playing) playButton.focus({ focusVisible: false });
+          teamButton.hidden = mode !== "ctf" || over;
+        },
+        setHealProgress: function (amount) {
+          if (amount == null) {
+            healRing.hidden = true;
+            healFill.style.strokeDashoffset = healLength;
+            return;
+          }
+          healRing.hidden = false;
+          healFill.style.strokeDasharray = healLength;
+          healFill.style.strokeDashoffset = healLength * (1 - Math.max(0, Math.min(1, amount)));
         },
         setHealth: function (value, max) {
           var pct = Math.max(0, Math.min(1, value / max));
@@ -274,6 +306,7 @@
           teamChip.hidden = false;
           teamChip.className = "team-chip is-" + team;
           teamChip.textContent = "You're a " + info.name.replace(/s$/, "");
+          if (mode === "ctf") killBadge.className = "hud-badge target is-" + (team === "red" ? "blue" : "red");
         },
         setScore: function (score, team) {
           wavePill.innerHTML = "";
@@ -366,6 +399,7 @@
           playButton.hidden = waiting;
           downHint.hidden = true;
           playButton.textContent = ctfOver ? "Play again" : "Try again";
+          teamButton.hidden = true;
           banner.hidden = true;
           hud.setTrackers([]);
           hud.setFlagMarker(null);
@@ -426,6 +460,10 @@
         var coop = net && net.started();
         mode = coop ? net.castle().mode || "survival" : Sandbox.battleMode === "ctf" ? "ctf" : "survival";
         root.classList.toggle("is-ctf", mode === "ctf");
+        killBadge.innerHTML = mode === "ctf" ? ICON_TARGET : ICON_BUG;
+        killBadge.className = "hud-badge " + (mode === "ctf" ? "target" : "bug");
+        killBox.setAttribute("aria-label", mode === "ctf" ? "Takedowns" : "Bugs squished");
+        teamButton.hidden = mode !== "ctf";
         root._battle = battleModule.startBattle(root, hud, coop
           ? { net: net, castle: net.castle(), mode: mode, teams: net.castle().teams }
           : { buildId: Sandbox.battleBuildId, mode: mode });
@@ -444,6 +482,10 @@
         start();
       }
 
+      teamButton.addEventListener("click", function () {
+        if (over || mode !== "ctf" || !root._battle || !root._battle.changeTeam) return;
+        root._battle.changeTeam();
+      });
       playButton.addEventListener("click", function () {
         if (over && battleModule && net && net.started()) {
           // The host restarts everyone; the session's "start" rebuilds this battle.
@@ -572,7 +614,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=pk66").then(function (mod) {
+      import("../battle/app.js?v=pk135").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();

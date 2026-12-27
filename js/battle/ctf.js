@@ -340,6 +340,25 @@ export function createCtf(options) {
     return changed;
   }
 
+  // Host: move a soldier to the other team, drop what they carry, and refill with bots.
+  function switchTeam(id) {
+    if (!host || !teams[id]) return;
+    if (carrying(id)) {
+      const pos = positionOf(id);
+      drop(id, pos ? [round(pos.x), round(pos.y), round(pos.z)] : [flags[carrying(id)].x, flags[carrying(id)].y, flags[carrying(id)].z]);
+    }
+    teams[id] = otherTeam(teams[id]);
+    let changed = balance(humanIds);
+    TEAM_IDS.forEach(function (team) {
+      if (flags[team].carrier && !teams[flags[team].carrier]) {
+        homeFlag(team);
+        changed = true;
+      }
+    });
+    broadcast({ k: "team", by: id, t: teams[id] });
+    return changed;
+  }
+
   // Host debug: both teams play at this size, with bots filling any empty slots.
   function setTeamSize(size) {
     if (!host) return currentTeamSize();
@@ -436,6 +455,7 @@ export function createCtf(options) {
     dropHere: dropHere,
     setRoster: setRoster,
     setTeamSize: setTeamSize,
+    switchTeam: switchTeam,
     teamSize: currentTeamSize,
     handle: handle,
     announce: function () { if (host) broadcast(null); },

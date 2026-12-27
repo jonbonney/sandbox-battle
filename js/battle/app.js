@@ -1,18 +1,21 @@
 import * as THREE from "three";
 import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag5";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk20";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk23";
 import { createTerrain } from "./terrain.js?v=pk20";
-import { createPlayer } from "./player.js?v=pk20";
-import { createArsenal } from "./weapons.js?v=ctf9";
+import { createPlayer } from "./player.js?v=pk23";
+import { createArsenal } from "./weapons.js?v=ctf33";
+
 import { createSounds } from "./sounds.js?v=mp31";
 import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk20";
 import { createWaves } from "./waves.js?v=mp31";
 import { createCarver } from "./carve.js?v=pk20";
 import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk20";
-import { createRemotePlayers } from "./remote-players.js?v=pk63";
-import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk21";
+import { createRemotePlayers } from "./remote-players.js?v=pk94";
+import { loadLook } from "../look.js?v=look8";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk22";
 import { bindFlagBattle, unbindFlagBattle, debugHoldColor } from "./flag-hold.js?v=flag5";
-import { createBots } from "./bots.js?v=pk21";
+import { STAND_TIME } from "./ragdoll.js?v=rag18";
+import { createBots } from "./bots.js?v=pk45";
 
 export { assignTeams };
 
@@ -28,7 +31,10 @@ const POSE_RATE = 1 / 20;
 const SPAWN_SPACING = 0.04;
 // Capture the flag: weapons are tuned for bugs, so hits on soldiers count for more.
 const PVP_SCALE = 8;
+const HEAL_AMOUNT = 20;
+const HEAL_RANGE = PIECE_SIZE.figureHeight * 5;
 const RESPAWN_TIME = 3;
+const RESPAWN_MAX = 5;
 // Capture the flag: the match ends after this long, and the higher score wins.
 const MATCH_TIME = 600;
 
@@ -113,7 +119,10 @@ export function startBattle(root, hud, options) {
   renderer.autoClear = false;
 
   const world = createSandboxWorld(renderer);
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.003, 30);
+  const BASE_FOV = 72;
+  const SPRINT_FOV = 78;
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.003, 30);
+  let fov = BASE_FOV;
   // Co-op: the session, and the host's castle that everyone plays on.
   const net = (options && options.net) || null;
   const castle = (options && options.castle) || loadCastle(options && options.buildId);
@@ -177,7 +186,8 @@ export function startBattle(root, hud, options) {
   let hostFirst = 0;
   let hostAllOut = false;
   // Other soldiers: co-op teammates, everyone else in a match, and bots.
-  const teammates = net || ctf ? createRemotePlayers({ scene: world.scene }) : null;
+  const teammates = createRemotePlayers({ scene: world.scene, terrain: terrain });
+  const knocks = new Map();
   // Host: bots evening out capture the flag teams.
   let bots = null;
   const toVec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -204,8 +214,106 @@ export function startBattle(root, hud, options) {
     if (left <= 0) lose("flag");
   }
 
-  function hurt(amount, charge) {
-    if (over || down) return;
+  function feetNow(id) {
+    if (id === selfId) return player.position;
+    if (bots && bots.has(id)) return bots.feet(id);
+    if (!teammates) return null;
+    return teammates.spot(id) || teammates.positions().find(function (p) { return p.id === id; }) || null;
+  }
+
+  // Knockback by arsenal slot. A machine gun only shoves; a rocket or bat launches.
+
+  const KNOCK = [
+    { push: 0.055, lift: 0.03 },
+    { push: 0.11, lift: 0.045 },
+    { push: 0.34, lift: 0.16 },
+    { push: 0.05, lift: 0.028 },
+    { push: 0.09, lift: 0.04 },
+    { push: 0.04, lift: 0.025 },
+    { push: 0.34, lift: 0.16 },
+    { push: 0.02, lift: 0.01 }
+  ];
+
+  function weaponOf(id) {
+    if (id === selfId) return weapon;
+    if (bots && bots.has(id)) return bots.weapon(id);
+    const seen = teammates && teammates.spot(id);
+    return seen && Number.isInteger(seen.weapon) ? seen.weapon : 0;
+  }
+
+  // Knock the body away from whoever fired, along the shot.
+  function rememberShot(victimId, killerId, from) {
+    const victim = feetNow(victimId);
+    const killer = from || feetNow(killerId);
+    let x = 0;
+    let z = 0;
+    if (victim && killer) {
+      x = victim.x - killer.x;
+      z = victim.z - killer.z;
+    }
+    const len = Math.hypot(x, z);
+    if (len < 1e-4) {
+      x = -Math.sin(camera.rotation.y);
+      z = -Math.cos(camera.rotation.y);
+    } else {
+      x /= len;
+      z /= len;
+    }
+    const bug = !killerId && !!from;
+    const spec = bug ? { push: 0.04, lift: 0.028 } : (KNOCK[weaponOf(killerId)] || KNOCK[0]);
+    const knock = { x: x * spec.push, y: spec.lift, z: z * spec.push };
+    knocks.set(victimId, knock);
+    teammates.setKnock(victimId, knock);
+    return knock;
+  }
+
+  // Rocket blast: throw the body along the line from the impact to that soldier.
+  function rocketKnock(point, victim) {
+    const mid = PIECE_SIZE.figureHeight / 2;
+    let x = victim.x - point.x;
+    let y = victim.y + mid - point.y;
+    let z = victim.z - point.z;
+    const len = Math.hypot(x, y, z);
+    if (len < 1e-4) {
+      x = 0;
+      y = 1;
+      z = 0;
+    } else {
+      x /= len;
+      y /= len;
+      z /= len;
+    }
+    const spec = KNOCK[2];
+    return { x: x * spec.push, y: y * spec.push + spec.lift, z: z * spec.push };
+  }
+
+  function batKnock(direction) {
+    const spec = KNOCK[4];
+    let x = direction ? direction.x : 0;
+    let z = direction ? direction.z : 0;
+    const len = Math.hypot(x, z);
+    if (len < 1e-4) {
+      x = -Math.sin(camera.rotation.y);
+      z = -Math.cos(camera.rotation.y);
+    } else {
+      x /= len;
+      z /= len;
+    }
+    return { x: x * spec.push, y: spec.lift, z: z * spec.push };
+  }
+
+  function setKnock(id, knock) {
+    knocks.set(id, knock);
+    if (teammates) teammates.setKnock(id, knock);
+  }
+
+  function knockFromHit(hit) {
+    if (!hit || !Array.isArray(hit.k) || hit.k.length < 3) return null;
+    return { x: Number(hit.k[0]) || 0, y: Number(hit.k[1]) || 0, z: Number(hit.k[2]) || 0 };
+  }
+
+  function hurt(amount, charge, insect) {
+    if (over || (down && !stunned)) return;
     health = Math.max(0, health - amount);
     sounds.hurt();
     if (charge) player.kick(0.03, (Math.random() - 0.5) * 0.05);
@@ -213,13 +321,51 @@ export function startBattle(root, hud, options) {
     hud.setHealth(health, MAX_HEALTH);
     hud.hurt();
     if (health > 0) return;
+    rememberShot(selfId, null, insect);
+    if (ctf) {
+      takenOut(null);
+      return;
+    }
     if (net) knockOut();
-    else lose("player");
+    else {
+      down = true;
+      player.setDown(true);
+      dropCorpse();
+      gun.setEnabled(false);
+      lose("player");
+    }
+  }
+
+  function corpseLook() {
+    const look = Object.assign({}, loadLook());
+    if (ctf) look.shirt = TEAMS[myTeam].color;
+    return look;
+  }
+
+  function dropCorpse() {
+    const mine = net && net.players().find(function (p) { return p.id === selfId; });
+    const p = player.position;
+    teammates.setCorpse({
+      id: selfId,
+      name: mine ? mine.name : "You",
+      color: ctf ? TEAMS[myTeam].color : "#e5483b",
+      look: corpseLook(),
+      hideTag: true
+    });
+    const knock = knocks.get(selfId) || { x: 0, y: 0.1, z: 0 };
+    const pose = [
+      round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
+      0, 1, weapon, 0, 0, 0, round(knock.x), round(knock.y), round(knock.z)
+    ];
+    pose[14] = stunned ? 1 : 0;
+    teammates.setPose(selfId, pose);
   }
 
   function knockOut() {
     down = true;
     player.setDown(true);
+    if (!knocks.has(selfId)) rememberShot(selfId, null, null);
+    dropCorpse();
     gun.setEnabled(false);
     hud.banner("You're down!", "Your squad has to clear the wave to bring you back");
     if (hud.setDown) hud.setDown(true);
@@ -227,6 +373,10 @@ export function startBattle(root, hud, options) {
 
   function getUp() {
     down = false;
+    stunned = false;
+    stunWait = 0;
+    stunRise = 0;
+    teammates.setCorpse(null);
     player.setDown(false);
     player.teleport(spawn);
     gun.setEnabled(gunReady());
@@ -278,6 +428,7 @@ export function startBattle(root, hud, options) {
 
   const teamColors = { red: new THREE.Color(TEAMS.red.color), blue: new THREE.Color(TEAMS.blue.color) };
   let respawnIn = 0;
+  let deaths = 0;
 
   function isRival(id) {
     const team = ctf.teamOf(id);
@@ -285,9 +436,11 @@ export function startBattle(root, hud, options) {
   }
 
   // Whoever fired deals the damage: it goes through the host to the soldier hit.
-  function hitPlayer(id, amount) {
+  function hitPlayer(id, amount, knock) {
     const hit = { to: id, a: Math.round(amount * 10) / 10, by: selfId };
-    if (bots && bots.has(id)) bots.hit(id, hit.a, selfId);
+    if (knock) hit.k = [round(knock.x), round(knock.y), round(knock.z)];
+    if (knock) setKnock(id, knock);
+    if (bots && bots.has(id)) bots.hit(id, hit.a, selfId, knock);
     else if (sim) send("pvp", hit, id);
     else send("pvp", hit);
   }
@@ -299,39 +452,164 @@ export function startBattle(root, hud, options) {
       if (!hit) return null;
       return { point: hit.point, distance: hit.distance, insect: { id: hit.id, color: teamColors[ctf.teamOf(hit.id)] } };
     },
-    damage: function (target, amount) {
-      hitPlayer(target.id, amount * PVP_SCALE);
+    damage: function (target, amount, direction) {
+      hitPlayer(target.id, amount * PVP_SCALE, weapon === 4 ? batKnock(direction) : null);
       return "hit";
     },
     blast: function (point, radius, amount) {
       if (!teammates) return;
       teammates.positions().forEach(function (p) {
         if (!isRival(p.id)) return;
-        const d = Math.hypot(p.x - point.x, p.y + PIECE_SIZE.figureHeight / 2 - point.y, p.z - point.z);
-        if (d <= radius) hitPlayer(p.id, amount * (1 - (d / radius) * 0.6) * PVP_SCALE);
+        const mid = p.prone ? PIECE_SIZE.figureHeight * 0.18 : PIECE_SIZE.figureHeight / 2;
+        const d = Math.hypot(p.x - point.x, p.y + mid - point.y, p.z - point.z);
+        if (d <= radius) hitPlayer(p.id, amount * (1 - (d / radius) * 0.6) * PVP_SCALE, rocketKnock(point, p));
       });
     }
   };
 
+  const healAim = new THREE.Vector3();
+
+  function allyOf(id) {
+    if (!id || id === selfId) return false;
+    return ctf ? !isRival(id) : true;
+  }
+
+  function aimedAlly() {
+    if (!teammates) return null;
+    camera.getWorldDirection(healAim);
+    const hit = teammates.hitTest(camera.position, healAim, HEAL_RANGE, allyOf);
+    return hit ? hit.id : null;
+  }
+
+  function restoreHealth(amount) {
+    if (over || down) return;
+    health = Math.min(MAX_HEALTH, health + amount);
+    hud.setHealth(health, MAX_HEALTH);
+  }
+
+  function sameSide(a, b) {
+    if (!ctf) return true;
+    const left = ctf.teamOf(a);
+    const right = ctf.teamOf(b);
+    return !!left && left === right;
+  }
+
+  // A finished heal: yourself, or the teammate under the crosshair.
+  function giveHeal(who) {
+    if (!who) {
+      restoreHealth(HEAL_AMOUNT);
+      return;
+    }
+    if (!allyOf(who)) return;
+    if (bots && bots.has(who)) {
+      if (sim) bots.heal(who, HEAL_AMOUNT);
+      else send("heal", { to: who });
+      return;
+    }
+    if (net) send("heal", { to: who }, sim ? who : undefined);
+  }
+
   function takeHit(hit) {
-    if (over || down || !ctf || !isRival(hit.by)) return;
+    if (over || !ctf || !isRival(hit.by)) return;
+    if (down && !stunned) return;
+    const knock = knockFromHit(hit);
     health = Math.max(0, health - (Number(hit.a) || 0));
     sounds.hurt();
     player.kick(0.012, (Math.random() - 0.5) * 0.02);
     hud.setHealth(health, MAX_HEALTH);
     hud.hurt();
-    if (health <= 0) takenOut(hit.by);
+    if (knock) setKnock(selfId, knock);
+    if (health <= 0) {
+      if (!knock) rememberShot(selfId, hit.by);
+      stunned = false;
+      stunRise = 0;
+      takenOut(hit.by);
+    } else if (knock && !stunned) {
+      beginStun();
+    }
+  }
+
+  // Rocket hit that didn't kill: ragdoll, then stand up a second after landing.
+  let stunned = false;
+  let stunWait = 0;
+  function beginStun() {
+    stunned = true;
+    stunWait = 0;
+    stunRise = 0;
+    down = true;
+    ctf.dropHere(player.position);
+    player.setDown(true);
+    dropCorpse();
+    gun.setEnabled(false);
+  }
+
+  let stunRise = 0;
+  function recoverStun() {
+    const at = teammates && teammates.ragdollState(selfId);
+    stunWait = 0;
+    if (!at) {
+      finishStun();
+      return;
+    }
+    stunRise = STAND_TIME;
+    player.teleport({ x: at.x, z: at.z, yaw: camera.rotation.y });
+    const p = player.position;
+    teammates.setPose(selfId, [
+      round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
+      0, 0, weapon, 0, 0, 0
+    ]);
+  }
+
+  function finishStun() {
+    stunned = false;
+    stunRise = 0;
+    down = false;
+    teammates.setCorpse(null);
+    player.setDown(false);
+    gun.setEnabled(gunReady());
+  }
+
+  const botStun = new Map();
+  function recoverBots(dt) {
+    if (!bots || !teammates) return;
+    bots.stunnedIds().forEach(function (id) {
+      if (bots.rising(id)) {
+        const waited = (botStun.get(id) || 0) + dt;
+        botStun.set(id, waited);
+        if (waited >= STAND_TIME && !teammates.ragdollState(id)) {
+          bots.recover(id);
+          botStun.delete(id);
+          knocks.delete(id);
+        }
+        return;
+      }
+      const rag = teammates.ragdollState(id);
+      if (!rag || !rag.settled) {
+        botStun.set(id, 0);
+        return;
+      }
+      const waited = (botStun.get(id) || 0) + dt;
+      botStun.set(id, waited);
+      if (waited >= 1) {
+        bots.rise(id, { x: rag.x, z: rag.z });
+        botStun.set(id, 0);
+      }
+    });
   }
 
   // Out for a few seconds, dropping any flag where we fell.
   function takenOut(by) {
+    stunned = false;
+    stunRise = 0;
     down = true;
-    respawnIn = RESPAWN_TIME;
+    respawnIn = Math.min(RESPAWN_MAX, RESPAWN_TIME + deaths);
+    deaths += 1;
     ctf.dropHere(player.position);
     player.setDown(true);
+    dropCorpse();
     gun.setEnabled(false);
     hud.banner("You were taken out", "by " + nameOf(by));
-    if (hud.setDown) hud.setDown(true, "Back at your end in a moment…");
+    showRespawn();
     const ko = { by: by, who: selfId };
     if (sim) {
       send("ko", ko);
@@ -356,6 +634,12 @@ export function startBattle(root, hud, options) {
     hud.banner("Takedown!", "You took out " + nameOf(ko.who));
   }
 
+  function showRespawn() {
+    if (!hud.setDown) return;
+    const left = Math.max(1, Math.ceil(respawnIn));
+    hud.setDown(true, "Back at your end in " + left);
+  }
+
   function respawn() {
     spawn = ctf.spawnSpot(myTeam);
     getUp();
@@ -371,11 +655,20 @@ export function startBattle(root, hud, options) {
   function onCtfChange(state, event) {
     const team = ctf.teamOf(selfId);
     if (team && team !== myTeam) {
-      // Placed on a team by the host after joining late.
+      // Placed on a team by the host, including a switch from the pause menu.
       myTeam = team;
       spawn = ctf.spawnSpot(team);
-      player.teleport(spawn);
+      if (down) {
+        respawnIn = 0;
+        health = MAX_HEALTH;
+        hud.setHealth(health, MAX_HEALTH);
+        gun.rearm();
+        getUp();
+      } else {
+        player.teleport(spawn);
+      }
       if (hud.setTeam) hud.setTeam(team, TEAMS[team]);
+      hud.banner("You're a " + teamNoun(team), "Grab the " + TEAMS[otherTeam(team)].name + "' flag and bring it back to your end");
     }
     if (bots) bots.sync(state);
     if (teammates) teammates.setRoster(roster(), selfId);
@@ -401,7 +694,7 @@ export function startBattle(root, hud, options) {
   // Everyone the bugs can go for: us unless we're down, and teammates who are up.
   function soldiers() {
     const list = [];
-    if (!down) list.push({ id: selfId, x: player.position.x, y: player.position.y, z: player.position.z });
+    if (!down || stunned) list.push({ id: selfId, x: player.position.x, y: player.position.y, z: player.position.z });
     return teammates ? list.concat(teammates.positions()) : list;
   }
 
@@ -422,7 +715,7 @@ export function startBattle(root, hud, options) {
     onBite: function (amount, insect, who, targetId, charge) {
       if (over) return;
       if (who === "flag") biteFlag(amount);
-      else if (targetId === selfId) hurt(amount, charge);
+      else if (targetId === selfId) hurt(amount, charge, insect);
       else if (targetId) send("bite", { a: amount, c: charge ? 1 : 0 }, targetId);
     },
     onKill: function () {
@@ -473,11 +766,37 @@ export function startBattle(root, hud, options) {
     onBoom: function (point, n) {
       if (net) net.sendAct({ b: [fromVec(point), fromVec(n)] });
     },
+    onSmoke: function (point) {
+      if (net) net.sendAct({ m: fromVec(point) });
+    },
+    splashSelf: function (amount, knock) {
+      if (over || (down && !stunned)) return;
+      const scaled = Math.round(amount * (ctf ? PVP_SCALE : 1) * 10) / 10;
+      if (!ctf) {
+        hurt(scaled);
+        return;
+      }
+      health = Math.max(0, health - scaled);
+      sounds.hurt();
+      player.kick(0.02, (Math.random() - 0.5) * 0.03);
+      hud.setHealth(health, MAX_HEALTH);
+      hud.hurt();
+      if (knock) setKnock(selfId, knock);
+      if (health <= 0) {
+        if (!knock) rememberShot(selfId, selfId);
+        stunned = false;
+        stunRise = 0;
+        takenOut(selfId);
+      } else if (knock && !stunned) beginStun();
+    },
     onAmmo: hud.setAmmo,
     onSelect: function (index) {
       weapon = index;
       hud.setWeapon(index);
-    }
+    },
+    healTarget: aimedAlly,
+    onHeal: giveHeal,
+    onHealProgress: hud.setHealProgress
   });
 
   function waveCleared(wave) {
@@ -537,22 +856,45 @@ export function startBattle(root, hud, options) {
       terrain: terrain,
       ctf: ctf,
       respawnTime: RESPAWN_TIME,
+      smoke: function () { return gun.smokeClouds(); },
       humans: function () {
         const list = [];
-        if (!down) list.push({ id: selfId, team: myTeam, x: player.position.x, y: player.position.y, z: player.position.z });
+        if (!down || stunned) {
+          const rag = stunned && teammates.ragdollState(selfId);
+          list.push({
+            id: selfId,
+            team: myTeam,
+            x: rag ? rag.x : player.position.x,
+            y: rag ? rag.y - PIECE_SIZE.figureHeight / 2 : player.position.y,
+            z: rag ? rag.z : player.position.z,
+            prone: !!(stunned && stunRise <= 0)
+          });
+        }
         teammates.positions().forEach(function (p) {
           const team = ctf.teamOf(p.id);
-          if (team && !ctf.isBot(p.id)) list.push({ id: p.id, team: team, x: p.x, y: p.y, z: p.z });
+          if (team && p.id !== selfId && !ctf.isBot(p.id)) {
+            list.push({ id: p.id, team: team, x: p.x, y: p.y, z: p.z, prone: !!p.prone });
+          }
         });
         return list;
       },
-      damage: function (to, power, by) {
+      damage: function (to, power, by, knock) {
         const hit = { to: to, a: Math.round(power * PVP_SCALE * 10) / 10, by: by };
+        if (knock) hit.k = [round(knock.x), round(knock.y), round(knock.z)];
+        if (knock) setKnock(to, knock);
         if (to === selfId) takeHit(hit);
-        else if (bots.has(to)) bots.hit(to, hit.a, by);
+        else if (bots.has(to)) bots.hit(to, hit.a, by, knock);
         else send("pvp", hit, to);
       },
+      blast: function (at) {
+        const point = new THREE.Vector3(at.x, at.y, at.z);
+        const packed = fromVec(point);
+        if (sim) blasts.push(packed);
+        send("blast", { p: packed });
+        gun.blastEffects(point, null, carver.carve(point, CRATER_RADIUS));
+      },
       knockedOut: function (id, by) {
+        if (!knocks.has(id)) rememberShot(id, by);
         const ko = { by: by, who: id };
         send("ko", ko);
         koSeen(ko);
@@ -595,6 +937,7 @@ export function startBattle(root, hud, options) {
     netOff.push(net.on("act", function (peerId, act) {
       if (act.s) gun.remoteShot(act.s, teammates.fired(peerId, act.s));
       if (Array.isArray(act.b)) gun.blastEffects(toVec(act.b[0]), toVec(act.b[1]), false);
+      if (Array.isArray(act.m)) gun.remoteSmoke(toVec(act.m));
       if (Array.isArray(act.d)) {
         act.d.forEach(function (at) {
           if (!Array.isArray(at) || !(at[3] > 0)) return;
@@ -603,21 +946,40 @@ export function startBattle(root, hud, options) {
         });
       }
     }));
+    on("heal", function (msg, peerId) {
+      if (!msg || !msg.to) return;
+      if (!sim) {
+        if (msg.to === selfId) restoreHealth(HEAL_AMOUNT);
+        return;
+      }
+      if (!sameSide(peerId, msg.to)) return;
+      if (msg.to === selfId) restoreHealth(HEAL_AMOUNT);
+      else if (bots && bots.has(msg.to)) bots.heal(msg.to, HEAL_AMOUNT);
+      else send("heal", { to: msg.to }, msg.to);
+    });
     if (ctf) {
-      ["ctf", "ctfGrab", "ctfDrop", "ctfJoin"].forEach(function (kind) {
-        on(kind, function (data, peerId) { ctf.handle(kind, data, peerId); });
+      ["ctf", "ctfGrab", "ctfDrop", "ctfJoin", "ctfTeam"].forEach(function (kind) {
+        on(kind, function (data, peerId) {
+          if (kind === "ctfTeam" && sim) ctf.switchTeam(peerId);
+          else ctf.handle(kind, data, peerId);
+        });
       });
       on("pvp", function (hit) {
         if (!hit) return;
         if (hit.to === selfId) takeHit(hit);
         else if (bots && bots.has(hit.to)) {
           const team = ctf.teamOf(hit.by);
-          if (team && team !== ctf.teamOf(hit.to)) bots.hit(hit.to, Number(hit.a) || 0, hit.by);
+          if (team && team !== ctf.teamOf(hit.to)) {
+            const knock = knockFromHit(hit);
+            if (knock) setKnock(hit.to, knock);
+            bots.hit(hit.to, Number(hit.a) || 0, hit.by, knock);
+          }
         } else if (sim) send("pvp", hit, hit.to);
       });
       on("ko", function (ko) {
         if (!ko) return;
         if (sim) send("ko", ko);
+        if (!knocks.has(ko.who)) rememberShot(ko.who, ko.by);
         koSeen(ko);
       });
       if (sim) {
@@ -731,8 +1093,14 @@ export function startBattle(root, hud, options) {
     if (botPoseTimer > 0) return;
     botPoseTimer = POSE_RATE;
     bots.poses().forEach(function (entry) {
-      teammates.setPose(entry[0], entry[1]);
-      send("bpose", { i: entry[0], q: entry[1] });
+      const pose = entry[1].slice();
+      const knock = knocks.get(entry[0]);
+      if (pose[6] && knock) pose.push(round(knock.x), round(knock.y), round(knock.z));
+      else if (!pose[6]) knocks.delete(entry[0]);
+      if (pose[6]) pose[14] = bots.stunned(entry[0]) ? 1 : 0;
+      pose[15] = bots.reloading(entry[0]) ? 1 : 0;
+      teammates.setPose(entry[0], pose);
+      send("bpose", { i: entry[0], q: pose });
     });
   }
 
@@ -742,11 +1110,17 @@ export function startBattle(root, hud, options) {
     poseTimer = POSE_RATE;
     const p = player.position;
     const state = player.state();
-    net.sendPose([
+    const rising = stunned && stunRise > 0;
+    const pose = [
       round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
-      state.crouching ? 1 : 0, down ? 1 : 0, weapon, state.running ? 1 : 0,
+      state.crouching ? 1 : 0, down && !rising ? 1 : 0, weapon, state.running ? 1 : 0,
       state.grounded || state.climbing ? 0 : 1, placing ? 1 : carriedCode()
-    ]);
+    ];
+    const knock = down && !rising ? knocks.get(selfId) : null;
+    if (knock) pose.push(round(knock.x), round(knock.y), round(knock.z));
+    if (pose[6]) pose[14] = stunned ? 1 : 0;
+    if (!down) knocks.delete(selfId);
+    net.sendPose(pose);
   }
 
   function carriedCode() {
@@ -1034,10 +1408,29 @@ export function startBattle(root, hud, options) {
       const dt = Math.min(clock.getDelta(), 0.05);
       world.update(clock.elapsedTime);
       player.update(dt);
+      const wantFov = player.state().running ? SPRINT_FOV : BASE_FOV;
+      fov += (wantFov - fov) * Math.min(1, dt * 8);
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
       if (ctf) {
-        if (down) {
+        if (down && stunned) {
+          if (stunRise > 0) {
+            stunRise = Math.max(0, stunRise - dt);
+            if (stunRise <= 0 && !(teammates && teammates.ragdollState(selfId))) finishStun();
+          } else {
+            const rag = teammates && teammates.ragdollState(selfId);
+            if (!rag || !rag.settled) stunWait = 0;
+            else {
+              stunWait += dt;
+              if (stunWait >= 1) recoverStun();
+            }
+          }
+        } else if (down) {
           respawnIn -= dt;
           if (respawnIn <= 0) respawn();
+          else showRespawn();
         }
         if (active && !down) ctf.touch(player.position, dt);
         if (bots && (net || active)) bots.update(dt);
@@ -1064,6 +1457,19 @@ export function startBattle(root, hud, options) {
       if (net) sendPose(dt);
       if (bots) sendBotPoses(dt);
       if (teammates) teammates.update(dt);
+      if (ctf) recoverBots(dt);
+      if (down && teammates) {
+        const corpse = teammates.corpsePoint();
+        if (corpse) {
+          const yaw = camera.rotation.y;
+          camera.position.set(
+            corpse.x + Math.sin(yaw) * 0.16,
+            corpse.y + 0.075,
+            corpse.z + Math.cos(yaw) * 0.16
+          );
+          camera.lookAt(corpse.x, corpse.y, corpse.z);
+        }
+      }
       flag.update(dt);
       gun.update(dt);
       if (net && digs.length) {
@@ -1074,7 +1480,7 @@ export function startBattle(root, hud, options) {
       if (!draw) return;
       renderer.clear();
       renderer.render(world.scene, camera);
-      if (!placing || holding) gun.render(renderer);
+      if ((!placing || holding) && !down) gun.render(renderer);
       if (ctf) {
         showCtf();
       } else {
@@ -1089,8 +1495,15 @@ export function startBattle(root, hud, options) {
   tick();
   onVisibility();
 
+  function changeTeam() {
+    if (!ctf || over) return;
+    if (sim) ctf.switchTeam(selfId);
+    else send("ctfTeam", true);
+  }
+
   return {
     play: requestPlay,
+    changeTeam: changeTeam,
     isOver: function () { return over; },
     stop: function () {
       running = false;
