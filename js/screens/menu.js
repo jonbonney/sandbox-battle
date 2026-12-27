@@ -1159,7 +1159,7 @@
       if (!net || !net.isHost || starting) return;
       starting = true;
       sync();
-      import("../battle/app.js?v=pk135").then(function (mod) {
+      import("../battle/app.js?v=pk137").then(function (mod) {
         starting = false;
         sync();
         if (!net) return;

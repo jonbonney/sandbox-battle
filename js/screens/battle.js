@@ -445,12 +445,17 @@
         placingState = "";
         flagHint.hidden = true;
         downHint.hidden = true;
+        // Co-op guests hide Play on the results screen; the next match needs it back.
+        playButton.hidden = false;
         if (autoStart) {
           // Straight in on arrival: the menu never shows unless the player asks for it.
           autoStart = false;
           waitingForClick = true;
           startHint.hidden = false;
         } else {
+          // A rematch leaves the results up unless the menu is allowed to refresh.
+          waitingForClick = false;
+          startHint.hidden = true;
           hud.setPlaying(false);
         }
         hud.setHealth(100, 100);
@@ -614,7 +619,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=pk135").then(function (mod) {
+      import("../battle/app.js?v=pk137").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();
