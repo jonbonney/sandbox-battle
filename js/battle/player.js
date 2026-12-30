@@ -1,5 +1,5 @@
-import { PIECE_SIZE } from "../build/bucket.js?v=pk20";
-import { SANDBOX } from "../build/sandbox.js?v=flag5";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
+import { SANDBOX } from "../build/sandbox.js?v=flag29";
 
 // The soldier is the same size as the NPC figure, so everything is toy scale.
 const EYE = PIECE_SIZE.figureHeight * 0.86;
@@ -38,6 +38,16 @@ export function createPlayer(camera, terrain, spawn, input) {
   let enabled = false;
   // Knocked out in co-op: can look around, can't move.
   let down = false;
+  // Debug spectator: the camera floats free of the soldier's body.
+  let spectating = false;
+  let autocam = false;
+  const spec = { x: 0, y: 0, z: 0 };
+  const FLY = 0.42;
+  const SPEC_PAD = 0.01;
+  const SPEC_CEILING = 1.25;
+  const SPEC_STEP = 0.006;
+  const SPEC_LIMIT_X = SANDBOX.width / 2 - SPEC_PAD;
+  const SPEC_LIMIT_Z = SANDBOX.depth / 2 - SPEC_PAD;
 
   camera.rotation.order = "YXZ";
 
@@ -122,7 +132,83 @@ export function createPlayer(camera, terrain, spawn, input) {
     yaw += side;
   }
 
+  function specFloor(x, y, z) {
+    const from = y + SPEC_PAD;
+    let h = terrain.heightAt(x, z, from);
+    h = Math.max(h, terrain.heightAt(x + SPEC_PAD, z, from));
+    h = Math.max(h, terrain.heightAt(x - SPEC_PAD, z, from));
+    h = Math.max(h, terrain.heightAt(x, z + SPEC_PAD, from));
+    h = Math.max(h, terrain.heightAt(x, z - SPEC_PAD, from));
+    return h;
+  }
+
+  function specBlocked(x, y, z) {
+    if (Math.abs(x) > SPEC_LIMIT_X || Math.abs(z) > SPEC_LIMIT_Z) return true;
+    if (y > SPEC_CEILING) return true;
+    if (specFloor(x, y, z) > y - SPEC_PAD) return true;
+    if (terrain.headroom && !terrain.headroom(x, z, y - SPEC_PAD, y + SPEC_PAD)) return true;
+    return false;
+  }
+
+  function holdSpectate() {
+    spec.x = clamp(spec.x, SPEC_LIMIT_X);
+    spec.z = clamp(spec.z, SPEC_LIMIT_Z);
+    spec.y = Math.min(SPEC_CEILING, spec.y);
+    const floor = specFloor(spec.x, spec.y, spec.z) + SPEC_PAD;
+    if (spec.y < floor) spec.y = Math.min(SPEC_CEILING, floor);
+    let guard = 0;
+    while (specBlocked(spec.x, spec.y, spec.z) && spec.y < SPEC_CEILING && guard < 80) {
+      spec.y = Math.min(SPEC_CEILING, spec.y + SPEC_STEP);
+      guard += 1;
+    }
+    camera.position.set(spec.x, spec.y, spec.z);
+  }
+
+  function moveSpectate(dx, dy, dz) {
+    const dist = Math.hypot(dx, dy, dz);
+    const steps = Math.max(1, Math.ceil(dist / SPEC_STEP));
+    const sx = dx / steps;
+    const sy = dy / steps;
+    const sz = dz / steps;
+    for (let i = 0; i < steps; i++) {
+      if (!specBlocked(spec.x + sx, spec.y + sy, spec.z + sz)) {
+        spec.x += sx;
+        spec.y += sy;
+        spec.z += sz;
+        continue;
+      }
+      if (sx && !specBlocked(spec.x + sx, spec.y, spec.z)) spec.x += sx;
+      if (sz && !specBlocked(spec.x, spec.y, spec.z + sz)) spec.z += sz;
+      if (sy && !specBlocked(spec.x, spec.y + sy, spec.z)) spec.y += sy;
+    }
+    holdSpectate();
+  }
+
   function update(dt) {
+    if (spectating) {
+      if (autocam) return;
+      // Same fly keys as build mode: WASD on the flat, Space up, Shift down.
+      const canFly = enabled;
+      const forward = canFly ? (keys.w ? 1 : 0) - (keys.s ? 1 : 0) : 0;
+      const side = canFly ? (keys.d ? 1 : 0) - (keys.a ? 1 : 0) : 0;
+      const lift = canFly ? (keys[" "] ? 1 : 0) - (keys.Shift ? 1 : 0) : 0;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      let mx = fx * forward + rx * side;
+      let my = lift;
+      let mz = fz * forward + rz * side;
+      const len = Math.hypot(mx, my, mz);
+      if (len > 1e-6) {
+        const speed = FLY * dt;
+        moveSpectate((mx / len) * speed, (my / len) * speed, (mz / len) * speed);
+      } else {
+        holdSpectate();
+      }
+      camera.rotation.set(pitch, yaw, 0);
+      return;
+    }
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const canMove = enabled && !down;
@@ -132,6 +218,8 @@ export function createPlayer(camera, terrain, spawn, input) {
     crouching = (canMove && !!keys.c) || (crouching && !fits(pos.x, pos.z, pos.y, EYE));
     const eye = down ? CROUCH_EYE * 0.4 : crouching ? CROUCH_EYE : EYE;
     height += (eye - height) * Math.min(1, dt * CROUCH_RATE);
+
+    // Shift sprints only while moving forward.
     running = canMove && !!keys.Shift && forward > 0 && !crouching && !runBlocked;
 
     let wx = fx * forward - fz * side;
@@ -215,7 +303,7 @@ export function createPlayer(camera, terrain, spawn, input) {
   }
 
   function state() {
-    return { grounded: grounded, climbing: climbing, running: running, crouching: crouching, moving: moving, bob: bob, down: down };
+    return { grounded: grounded, climbing: climbing, running: running, crouching: crouching, moving: moving, bob: bob, down: down, spectating: spectating };
   }
 
   function setDown(next) {
@@ -228,6 +316,38 @@ export function createPlayer(camera, terrain, spawn, input) {
   function setRunBlocked(next) {
     runBlocked = !!next;
     if (runBlocked) running = false;
+  }
+
+  function setSpectate(next) {
+    const on = !!next;
+    if (on && !spectating) {
+      spec.x = camera.position.x;
+      spec.y = camera.position.y;
+      spec.z = camera.position.z;
+      holdSpectate();
+    }
+    spectating = on;
+    if (!spectating) {
+      autocam = false;
+      eyeY = pos.y + height;
+    }
+  }
+
+  function setAutocam(next) {
+    const on = !!next && spectating;
+    if (autocam && !on) {
+      spec.x = camera.position.x;
+      spec.y = camera.position.y;
+      spec.z = camera.position.z;
+      yaw = camera.rotation.y;
+      pitch = camera.rotation.x;
+      holdSpectate();
+    }
+    autocam = on;
+  }
+
+  function wantsFly() {
+    return !!(keys.w || keys.a || keys.s || keys.d || keys[" "] || keys.Shift);
   }
 
   // Back on its feet at a spawn point.
@@ -248,5 +368,5 @@ export function createPlayer(camera, terrain, spawn, input) {
     window.removeEventListener("blur", clearKeys);
   }
 
-  return { update: update, look: look, face: face, kick: kick, setEnabled: setEnabled, setDown: setDown, setRunBlocked: setRunBlocked, teleport: teleport, state: state, dispose: dispose, position: pos };
+  return { update: update, look: look, face: face, kick: kick, setEnabled: setEnabled, setDown: setDown, setRunBlocked: setRunBlocked, setSpectate: setSpectate, setAutocam: setAutocam, holdSpectate: holdSpectate, wantsFly: wantsFly, teleport: teleport, state: state, dispose: dispose, position: pos };
 }

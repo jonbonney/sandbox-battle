@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag5";
-import { createSounds } from "./sounds.js?v=mp31";
+import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { createSounds, stereoPan } from "./sounds.js?v=foot12";
 import { createViewModels } from "./viewmodels.js?v=arsenal19";
-import { FLAG_HOLD } from "./flag-hold.js?v=flag5";
+import { FLAG_HOLD } from "./flag-hold.js?v=flag7";
 import { createEffects } from "./effects.js?v=mp31";
 
 const RANGE = 14;
@@ -267,7 +267,7 @@ export function createArsenal(options) {
       const now = performance.now();
       if (result === "armor" && now - lastClank > 45) {
         lastClank = now;
-        sounds.clank();
+        sounds.clank(stereoPan(hit.point.x, hit.point.z, camera));
       }
     } else {
       effects.impact(hit.point, normal, hit.insect.color || bugColor, puffs, speed || 0.8);
@@ -356,7 +356,7 @@ export function createArsenal(options) {
     effects.explode(point, n || up, surfaceColor(point));
     if (holed) effects.clearMarks(point, craterRadius);
     const distance = point.distanceTo(camera.position);
-    sounds.explode(Math.max(0.15, Math.min(1, 0.4 / (distance + 0.1))));
+    sounds.explode(Math.max(0.15, Math.min(1, 0.4 / (distance + 0.1))), stereoPan(point.x, point.z, camera));
     if (distance < 0.4) {
       const shake = (0.4 - distance) * 0.06;
       player.kick((Math.random() - 0.3) * shake, (Math.random() - 0.5) * shake);
@@ -367,7 +367,7 @@ export function createArsenal(options) {
   function crumble(point, cells) {
     const puffs = Math.min(40, 6 + Math.round(cells / 30));
     effects.impact(point, up, sandColor, puffs, 0.6 + Math.min(1, cells / 800));
-    sounds.thunk(loudness(point) * 0.6);
+    sounds.thunk(loudness(point) * 0.6, stereoPan(point.x, point.z, camera));
   }
 
   function updateRockets(dt) {
@@ -420,7 +420,7 @@ export function createArsenal(options) {
         dig(hit.point, weapon().dig);
         effects.impact(hit.point, n, surfaceColor(hit.point), 12, 1.2);
       }
-      sounds.thunk();
+      sounds.thunk(1, stereoPan(hit.point.x, hit.point.z, camera));
       player.kick(0.01, -0.012);
       return;
     }
@@ -576,7 +576,7 @@ export function createArsenal(options) {
     group.frustumCulled = false;
     scene.add(group);
     clouds.push({ group: group, life: SMOKE_LIFE, point: new THREE.Vector3(point.x, ground + ball, point.z) });
-    sounds.thunk(loudness(point) * 0.5);
+    sounds.thunk(loudness(point) * 0.5, stereoPan(point.x, point.z, camera));
     if (announce) onSmoke(point);
   }
 
@@ -703,16 +703,17 @@ export function createArsenal(options) {
     const w = WEAPONS[shot.w];
     if (!w || !from) return;
     const volume = loudness(from);
+    const pan = stereoPan(from.x, from.z, camera);
     if (w.heal) return;
     if (w.melee) {
-      sounds.swing(volume);
+      sounds.swing(volume, pan);
       return;
     }
     if (w.thrown) {
       const vel = shot.e && shot.e[0];
       if (!vel) return;
       throwNade(w.id, from, new THREE.Vector3(vel[0], vel[1], vel[2]), true);
-      sounds.swing(volume);
+      sounds.swing(volume, pan);
       return;
     }
     (shot.e || []).forEach(function (e) {
@@ -734,10 +735,10 @@ export function createArsenal(options) {
       const color = e[3] === 2 ? bugColor : w.id === "ray" ? rayColor : surfaceColor(end);
       effects.impact(end, n, color, w.id === "shotgun" ? 4 : 8, 0.7);
     });
-    if (w.id === "mg") sounds.shot(volume);
-    else if (w.id === "shotgun") sounds.shotgun(volume);
-    else if (w.id === "rocket") sounds.launch(volume);
-    else if (w.id === "ray") sounds.ray(volume);
+    if (w.id === "mg") sounds.shot(volume, pan);
+    else if (w.id === "shotgun") sounds.shotgun(volume, pan);
+    else if (w.id === "rocket") sounds.launch(volume, pan);
+    else if (w.id === "ray") sounds.ray(volume, pan);
   }
 
   function reload() {

@@ -1,5 +1,5 @@
-import { SANDBOX } from "../build/sandbox.js?v=flag5";
-import { createFlagModel } from "./flag.js?v=pk20";
+import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { createFlagModel } from "./flag.js?v=pk42";
 
 // Capture the flag: Shovelers hold the -x end of the box, Bucketheads the +x end
 // (the short sides). Each team's flag starts somewhere along its own end.
@@ -58,6 +58,12 @@ export function createCtf(options) {
   // 0 keeps the normal even match. A debug team size fills both sides up to that count.
   let teamTarget = 0;
   let humanIds = [];
+  // Debug spectators stay on their team, but a bot fills the slot they leave.
+  const spectators = {};
+
+  function playing(ids) {
+    return ids.filter(function (id) { return !spectators[id]; });
+  }
 
   const flags = {};
   const models = {};
@@ -283,12 +289,13 @@ export function createCtf(options) {
     });
     ids.forEach(function (id) {
       if (teams[id]) return;
-      const reds = ids.filter(function (other) { return teams[other] === "red"; }).length;
-      const blues = ids.filter(function (other) { return teams[other] === "blue"; }).length;
+      const active = playing(ids);
+      const reds = active.filter(function (other) { return teams[other] === "red"; }).length;
+      const blues = active.filter(function (other) { return teams[other] === "blue"; }).length;
       teams[id] = reds === blues ? (Math.random() < 0.5 ? "red" : "blue") : reds < blues ? "red" : "blue";
       changed = true;
     });
-    if (balance(ids)) changed = true;
+    if (balance(playing(ids))) changed = true;
     TEAM_IDS.forEach(function (team) {
       if (flags[team].carrier && !teams[flags[team].carrier]) {
         homeFlag(team);
@@ -303,7 +310,8 @@ export function createCtf(options) {
   }
 
   function currentTeamSize() {
-    const ids = Object.keys(teams);
+    // Spectators stay listed on a team, but they are not part of the fielded size.
+    const ids = playing(Object.keys(teams));
     return Math.max(1, sideCount(ids, "red"), sideCount(ids, "blue"));
   }
 
@@ -348,7 +356,7 @@ export function createCtf(options) {
       drop(id, pos ? [round(pos.x), round(pos.y), round(pos.z)] : [flags[carrying(id)].x, flags[carrying(id)].y, flags[carrying(id)].z]);
     }
     teams[id] = otherTeam(teams[id]);
-    let changed = balance(humanIds);
+    let changed = balance(playing(humanIds));
     TEAM_IDS.forEach(function (team) {
       if (flags[team].carrier && !teams[flags[team].carrier]) {
         homeFlag(team);
@@ -364,9 +372,9 @@ export function createCtf(options) {
     if (!host) return currentTeamSize();
     const want = Math.floor(Number(size));
     if (!isFinite(want)) return currentTeamSize();
-    const floor = Math.max(1, sideCount(humanIds, "red"), sideCount(humanIds, "blue"));
+    const floor = Math.max(1, sideCount(playing(humanIds), "red"), sideCount(playing(humanIds), "blue"));
     teamTarget = Math.max(floor, Math.min(50, want));
-    let changed = balance(humanIds);
+    let changed = balance(playing(humanIds));
     TEAM_IDS.forEach(function (team) {
       if (flags[team].carrier && !teams[flags[team].carrier]) {
         homeFlag(team);
@@ -377,13 +385,51 @@ export function createCtf(options) {
     return currentTeamSize();
   }
 
-  // Host: a bot grabs the enemy flag by running into it, and drops what it
-  // carries when taken out.
+  // Host debug: step out of the match and let a bot take the slot.
+  function setSpectator(id, on) {
+    if (!host || !teams[id]) return false;
+    on = !!on;
+    if (!!spectators[id] === on) return on;
+    if (on) {
+      if (carrying(id)) {
+        const pos = positionOf(id);
+        const team = carrying(id);
+        drop(id, pos ? [round(pos.x), round(pos.y), round(pos.z)] : [flags[team].x, flags[team].y, flags[team].z]);
+      }
+      // Keep the fielded size. A bot fills the slot this soldier leaves.
+      if (!teamTarget) teamTarget = currentTeamSize();
+      spectators[id] = true;
+    } else {
+      delete spectators[id];
+    }
+    balance(playing(humanIds));
+    broadcast(null);
+    return on;
+  }
+
+  // A loose flag still inside its own capture zone is home. Anywhere farther
+  // up the sandbox has been moved upfield.
+  function upfield(team) {
+    const flag = flags[team];
+    return !!flag && !flag.carrier && flag.x * TEAMS[team].end < SANDBOX.width / 2 - CAPTURE;
+  }
+
+  // Host: a bot grabs the enemy flag by running into it, or its own flag when
+  // that flag has been left upfield. It drops what it carries when taken out.
   function botTouch(id, pos) {
     const team = teamOf(id);
     if (!team || carrying(id)) return;
     const enemy = otherTeam(team);
     if (flagNear(pos, enemy)) grab(id, enemy);
+    else if (upfield(team) && flagNear(pos, team)) grab(id, team);
+  }
+
+  // Host: a bot that carries its own flag back into its end puts it down there.
+  function botReturn(id, pos) {
+    const team = teamOf(id);
+    if (!team || carrying(id) !== team || !pos) return;
+    if (pos.x * TEAMS[team].end < SANDBOX.width / 2 - CAPTURE) return;
+    drop(id, [round(pos.x), round(pos.y), round(pos.z)]);
   }
 
   function botDrop(id, pos) {
@@ -449,12 +495,15 @@ export function createCtf(options) {
     interact: interact,
     touch: touch,
     botTouch: botTouch,
+    botReturn: botReturn,
+    upfield: upfield,
     botDrop: botDrop,
     isBot: function (id) { return !!bots[id]; },
     nameOf: function (id) { return bots[id] ? bots[id].name : ""; },
     dropHere: dropHere,
     setRoster: setRoster,
     setTeamSize: setTeamSize,
+    setSpectator: setSpectator,
     switchTeam: switchTeam,
     teamSize: currentTeamSize,
     handle: handle,

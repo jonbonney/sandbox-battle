@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { DUNGEON_TYPES, dungeonParts } from "./dungeon.js?v=pk9";
-import { WESTERN_TYPES, westernParts } from "./western.js?v=pk9";
+import { WESTERN_TYPES, westernParts } from "./western.js?v=pk24";
 import { SPACE_TYPES, spaceParts } from "./space.js?v=pk9";
 import { ARMY_TYPES, armyParts } from "./army.js?v=pk9";
 

@@ -1,8 +1,8 @@
-import { SANDBOX, sandHeight } from "../build/sandbox.js?v=flag5";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=pk20";
+import { SANDBOX, sandHeight } from "../build/sandbox.js?v=flag29";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk60";
 import { houseHeight } from "../build/house.js?v=mp31";
 import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=mp31";
-import { boxParts as packParts } from "../build/box-pieces.js?v=pk9";
+import { boxParts as packParts } from "../build/box-pieces.js?v=pk24";
 
 export const YARD_LIMIT = 6;
 
@@ -123,19 +123,53 @@ export function createTerrain(pieces) {
   }
 
   // Seen from height `from`: the highest box top under the point, leaving out
-  // boxes overhead (an arch, a roof) until you're up on them.
-  function partsHeight(s, lx, lz, from) {
+  // boxes overhead (an arch, a roof) until you're up on them. Also reports
+  // that part's material name for footsteps.
+  function partsHit(s, lx, lz, from) {
     const base = SANDBOX.sandY - P.sandInset + s.lift;
     let h = -Infinity;
+    let material = null;
     for (let i = 0; i < s.parts.length; i++) {
       const part = s.parts[i];
       const b = part.b;
       if (lx < b[0] || lx > b[1] || lz < b[4] || lz > b[5]) continue;
       const top = base + (part.slope ? part.slope[0] + (part.slope[1] - part.slope[0]) * (b[5] - lz) / (b[5] - b[4]) : b[3]);
       if (base + b[2] > from + STEP_UP && from < top - STEP_UP) continue;
-      if (top > h) h = top;
+      if (top > h) {
+        h = top;
+        material = part.m;
+      }
     }
-    return h;
+    return { h: h, material: material };
+  }
+
+  function partKind(type, material) {
+    if (type === "army-sandbags" || material === "sandbag") return "sand";
+    if (material === "hay" || material === "cactus" || material === "twine") return "grass";
+    if (!material) {
+      if (type.indexOf("western-") === 0) return "wood";
+      if (type.indexOf("space-") === 0) return "metal";
+      if (type.indexOf("army-") === 0 || type.indexOf("dungeon-") === 0) return "plastic";
+      return "plastic";
+    }
+    if (material.indexOf("wood") === 0 || material === "roof" || material === "sign") return "wood";
+    if (type.indexOf("dungeon-") === 0) return "plastic";
+    if (material === "concrete" || material.indexOf("rock") === 0 || material === "brick" || material === "adobe" || material.indexOf("moon") === 0) return "stone";
+    if (material.indexOf("metal") === 0 || material === "iron" || material === "silver" || material === "wire" || material === "hull" || material === "rust" || material === "gold") return "metal";
+    return "plastic";
+  }
+
+  function pieceKind(s, dx, dz, from) {
+    if (s.parts) {
+      const lx = dx * s.cos - dz * s.sin;
+      const lz = dx * s.sin + dz * s.cos;
+      return partKind(s.type, partsHit(s, lx, lz, from).material);
+    }
+    if (s.type === "tower" || s.type === "wall" || s.type === "ramp") return "castle";
+    if (s.type === "hill") return "sand";
+    if (s.type === "npc") return "plastic";
+    if (s.type === "hut" || s.type === "bridge" || s.type === "fence") return "stick";
+    return "sand";
   }
 
   // The lowest box bottom overhead between two heights, if any.
@@ -171,7 +205,7 @@ export function createTerrain(pieces) {
       if (Math.abs(lx) > P.rampWidth / 2 || Math.abs(lz) > P.rampLength / 2) return -Infinity;
       return base + P.wallHeight * (lz / P.rampLength + 0.5);
     }
-    if (s.parts) return partsHeight(s, lx, lz, from);
+    if (s.parts) return partsHit(s, lx, lz, from).h;
     if (s.type === "hut") return hutHeight(lx, lz, from, s.lift);
     if (s.type === "bridge") return bridgeHeight(lx, lz, from, s);
     if (Math.abs(lx) > P.fenceLength / 2 || Math.abs(lz) > FENCE_HALF_DEPTH) return -Infinity;
@@ -206,6 +240,41 @@ export function createTerrain(pieces) {
     }
     if (ax <= halfW + SANDBOX.wall && az <= halfD + SANDBOX.wall) return SANDBOX.wallHeight;
     return Math.max(0, houseHeight(x, z));
+  }
+
+  // Walkable surface under (x, z), using the same from-height rule as heightAt.
+  function surfaceAt(x, z, fromY) {
+    const from = fromY === undefined ? Infinity : fromY;
+    const ax = Math.abs(x);
+    const az = Math.abs(z);
+    if (ax <= halfW && az <= halfD) {
+      let h = SANDBOX.sandY + sandHeight(x, z);
+      let kind = "sand";
+      for (let i = 0; i < shapes.length; i++) {
+        const s = shapes[i];
+        const dx = x - s.x;
+        const dz = z - s.z;
+        if (dx * dx + dz * dz > s.reach * s.reach) continue;
+        let top;
+        if (s.grid) {
+          const lx = dx * s.cos - dz * s.sin;
+          const lz = dx * s.sin + dz * s.cos;
+          top = s.grid.baseY + s.grid.surface(lx, lz, from - s.grid.baseY);
+        } else {
+          top = pieceHeight(s, dx, dz, from);
+        }
+        if (top > h) {
+          h = top;
+          kind = pieceKind(s, dx, dz, from);
+        }
+      }
+      return kind;
+    }
+    if (ax <= halfW + SANDBOX.wall && az <= halfD + SANDBOX.wall) return "wood";
+    const house = houseHeight(x, z);
+    if (house > 0 && house < 0.2) return "stone";
+    if (house > 0) return "wood";
+    return "grass";
   }
 
   // Whether nothing solid fills the space between two heights at (x, z):
@@ -256,5 +325,5 @@ export function createTerrain(pieces) {
     });
   }
 
-  return { heightAt: heightAt, headroom: headroom, useGrid: useGrid };
+  return { heightAt: heightAt, surfaceAt: surfaceAt, headroom: headroom, useGrid: useGrid };
 }

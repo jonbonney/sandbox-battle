@@ -11,6 +11,7 @@ export const FLAG_HOLD_DEFAULTS = {
 };
 
 const STORE = "sandbox-battle.flagHold2";
+const TEAM_STORE = "sandbox-battle.ctfTeamSize";
 
 export const FLAG_HOLD = Object.assign({}, FLAG_HOLD_DEFAULTS);
 
@@ -71,6 +72,7 @@ export function bindFlagBattle(api) {
 }
 
 export function unbindFlagBattle() {
+  if (battle && battle.setSpectate) battle.setSpectate(false);
   battle = null;
   debugColor = "";
 }
@@ -80,7 +82,38 @@ export function debugTeamInfo() {
   return battle.teamInfo();
 }
 
+export function savedTeamSize() {
+  try {
+    const saved = Math.floor(Number(localStorage.getItem(TEAM_STORE)));
+    if (!isFinite(saved) || saved < 1) return 0;
+    return Math.min(50, saved);
+  } catch (err) {
+    return 0;
+  }
+}
+
+function saveTeamSize(size) {
+  try {
+    localStorage.setItem(TEAM_STORE, String(size));
+  } catch (err) {
+    // Private mode can refuse storage; the match still uses the size for this visit.
+  }
+}
+
 export function setDebugTeamSize(size) {
   if (!battle || !battle.setTeamSize) return null;
-  return battle.setTeamSize(size);
+  const applied = battle.setTeamSize(size);
+  const info = battle.teamInfo && battle.teamInfo();
+  if (info && info.host && applied != null) saveTeamSize(applied);
+  return applied;
+}
+
+export function debugSpectateInfo() {
+  if (!battle || !battle.spectateInfo) return null;
+  return battle.spectateInfo();
+}
+
+export function setDebugSpectate(on) {
+  if (!battle || !battle.setSpectate) return false;
+  return battle.setSpectate(on);
 }

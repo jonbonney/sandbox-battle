@@ -54,7 +54,9 @@
         '<p class="flag-hint" data-flag-hint hidden>Aim at open sand and click to plant your flag</p>' +
         '<p class="down-hint" data-down-hint hidden>You\'re down. Your squad brings you back by clearing the wave.</p>' +
         '<p class="down-hint" data-start-hint hidden>Click to start</p>' +
-        '<span class="bug-tracker flag-marker" data-flag-marker hidden aria-hidden="true"></span>' +
+        '<p class="spectate-tip" data-spectate-tip hidden><kbd>E</kbd> Autocam · <kbd>V</kbd> View</p>' +
+        '<span class="bug-tracker flag-marker" data-flag-marker hidden aria-hidden="true"><span class="marker-label" data-marker-label></span></span>' +
+        '<span class="bug-tracker flag-marker" data-enemy-marker hidden aria-hidden="true"><span class="marker-label" data-marker-label></span></span>' +
         '<div class="wave-pill" data-wave aria-live="polite">Get ready…</div>' +
         '<div class="team-chip" data-team hidden></div>' +
         '<div class="kill-count" aria-label="Bugs squished">' +
@@ -62,9 +64,9 @@
         '  <span class="kill-num" data-kills>0</span><span class="kill-label" data-kills-label>bugs</span>' +
         "</div>" +
         '<div class="bug-trackers" aria-hidden="true">' +
-        '  <span class="bug-tracker" data-tracker hidden></span>' +
-        '  <span class="bug-tracker" data-tracker hidden></span>' +
-        '  <span class="bug-tracker" data-tracker hidden></span>' +
+        '  <span class="bug-tracker" data-tracker hidden><span class="marker-label" data-marker-label></span></span>' +
+        '  <span class="bug-tracker" data-tracker hidden><span class="marker-label" data-marker-label></span></span>' +
+        '  <span class="bug-tracker" data-tracker hidden><span class="marker-label" data-marker-label></span></span>' +
         "</div>" +
         '<div class="wave-banner" data-banner aria-live="assertive" hidden>' +
         '  <strong data-banner-title></strong>' +
@@ -92,6 +94,7 @@
         '    <p class="battle-result" data-battle-result hidden></p>' +
         '    <button type="button" class="build-back" data-battle-play>Play</button>' +
         '    <button type="button" class="build-back" data-ctf-team hidden>Change teams</button>' +
+        '    <button type="button" class="build-back" data-ctf-spectate hidden>Spectate</button>' +
         '    <div class="coop" data-coop hidden>' +
         '      <p class="coop-title">Co-op</p>' +
         '      <p class="coop-room">Room <strong data-coop-room></strong><button type="button" class="coop-copy" data-coop-copy>Copy invite link</button></p>' +
@@ -101,6 +104,7 @@
         "    </div>" +
         '    <button type="button" class="build-back" data-go="menu">Exit Battle</button>' +
         '    <div data-music></div>' +
+        '    <div data-sfx></div>' +
         '    <p class="battle-goal" data-battle-goal>Plant your flag, then defend it. Bugs will go after you and the flag. If the flag falls or you do, it\'s over. Clearing a wave refills ammo and heals you.</p>' +
         '    <p class="battle-controls">WASD move · Mouse look · Space jump · Shift run · C crouch · Walk into a wall to climb · Left click shoot · R reload · 1–8 or scroll to switch weapons · Esc pause</p>' +
         '    <p class="build-menu-status" data-battle-status hidden></p>' +
@@ -113,12 +117,14 @@
       var id = ++loadId;
       Sandbox.bindGo(root);
       root._unbindMusic = Sandbox.bindMusic(root);
+      root._unbindSfx = Sandbox.bindSfx(root);
 
       var menu = root.querySelector("[data-battle-menu]");
       var title = root.querySelector("[data-battle-title]");
       var status = root.querySelector("[data-battle-status]");
       var playButton = root.querySelector("[data-battle-play]");
       var teamButton = root.querySelector("[data-ctf-team]");
+      var spectateButton = root.querySelector("[data-ctf-spectate]");
       var magText = root.querySelector("[data-ammo-mag]");
       var reserveText = root.querySelector("[data-ammo-reserve]");
       var ammoStatus = root.querySelector("[data-ammo-status]");
@@ -143,8 +149,11 @@
       var flagValue = root.querySelector("[data-flag-value]");
       var flagHint = root.querySelector("[data-flag-hint]");
       var flagMarker = root.querySelector("[data-flag-marker]");
+      var enemyMarker = root.querySelector("[data-enemy-marker]");
       var downHint = root.querySelector("[data-down-hint]");
       var startHint = root.querySelector("[data-start-hint]");
+      var spectateTip = root.querySelector("[data-spectate-tip]");
+      var spectateTipTimer = 0;
       var autoStart = true;
       var waitingForClick = false;
       var lastFlag = -1;
@@ -226,7 +235,10 @@
         setPlaying: function (playing, message) {
           // Jumping straight in: if the browser wouldn't grab the mouse yet, wait for a click
           // on the battle instead of opening the menu.
-          if (waitingForClick && !playing) return;
+          if (waitingForClick && !playing) {
+            startHint.hidden = false;
+            return;
+          }
           waitingForClick = false;
           startHint.hidden = true;
           if (playing) started = true;
@@ -240,6 +252,7 @@
           status.textContent = message || "";
           if (!playing) playButton.focus({ focusVisible: false });
           teamButton.hidden = mode !== "ctf" || over;
+          syncSpectateButton();
         },
         setHealProgress: function (amount) {
           if (amount == null) {
@@ -309,8 +322,10 @@
           if (mode === "ctf") killBadge.className = "hud-badge target is-" + (team === "red" ? "blue" : "red");
         },
         setScore: function (score, team) {
+          // Local player's team stays on the left; colors and names stay with each side.
+          var order = team === "blue" ? ["blue", "red"] : ["red", "blue"];
           wavePill.innerHTML = "";
-          ["red", "blue"].forEach(function (id, i) {
+          order.forEach(function (id, i) {
             if (i) wavePill.appendChild(document.createTextNode(" – "));
             var side = document.createElement("span");
             side.className = "team-score is-" + id + (id === team ? " is-mine" : "");
@@ -330,8 +345,29 @@
           flagHint.classList.remove("is-ok");
           flagHint.textContent = text || "";
         },
+        setSpectating: function (on) {
+          root.classList.toggle("is-spectating", !!on);
+          if (!on) hud.setSpectateView(0);
+          clearTimeout(spectateTipTimer);
+          if (on) {
+            spectateTip.hidden = false;
+            spectateTipTimer = setTimeout(function () { spectateTip.hidden = true; }, 4500);
+          } else {
+            spectateTip.hidden = true;
+          }
+        },
+        // 0 all, 1 no nameplates, 2 also no flag markers, 3 no remaining HUD.
+        setSpectateView: function (step) {
+          var view = step >= 0 && step <= 3 ? step : 0;
+          root.dataset.spectateView = String(view);
+          root.classList.toggle("is-spectate-markers-off", view >= 2);
+          root.classList.toggle("is-spectate-clean", view >= 3);
+        },
         setFlagMarker: function (t) {
           placeMarker(flagMarker, t);
+        },
+        setEnemyMarker: function (t) {
+          placeMarker(enemyMarker, t);
         },
         setFlag: function (value, max) {
           var pct = Math.max(0, Math.min(1, value / max));
@@ -384,12 +420,16 @@
           menu.hidden = false;
           var ctfOver = stats.reason === "time";
           title.textContent = ctfOver
-            ? (stats.winner === stats.team ? "You win!" : stats.winner ? "You lose!" : "Draw!")
+            ? (stats.spectating
+              ? (stats.winner ? teamNames[stats.winner] + " win!" : "Draw!")
+              : (stats.winner === stats.team ? "You win!" : stats.winner ? "You lose!" : "Draw!"))
             : stats.reason === "flag" ? "Flag lost!" : stats.reason === "players" ? "Squad wiped out!" : "Overrun!";
           result.hidden = false;
           var why = stats.reason === "flag" ? "The bugs knocked down your flag. " : stats.reason === "players" ? "Your whole squad went down. " : "";
+          var left = stats.team === "blue" ? "blue" : "red";
+          var right = left === "blue" ? "red" : "blue";
           result.textContent = ctfOver
-            ? "Time's up. " + teamNames.red + " " + stats.score.red + " – " + stats.score.blue + " " + teamNames.blue + "."
+            ? "Time's up. " + teamNames[left] + " " + stats.score[left] + " – " + stats.score[right] + " " + teamNames[right] + "."
             : why + (stats.coop ? "Your squad" : "You") + " made it to wave " + stats.wave + " and squished " + stats.kills + (stats.kills === 1 ? " bug." : " bugs.");
           goal.hidden = true;
           // In co-op only the host can start the next match.
@@ -400,9 +440,11 @@
           downHint.hidden = true;
           playButton.textContent = ctfOver ? "Play again" : "Try again";
           teamButton.hidden = true;
+          spectateButton.hidden = true;
           banner.hidden = true;
           hud.setTrackers([]);
           hud.setFlagMarker(null);
+          if (hud.setEnemyMarker) hud.setEnemyMarker(null);
           flagHint.hidden = true;
           playButton.focus({ focusVisible: false });
         }
@@ -426,6 +468,7 @@
           x = t.x * width;
           y = t.y * height;
           node.classList.add("is-over");
+          node.style.setProperty("--arrow", "0rad");
           node.style.transform = "translate(" + x + "px," + y + "px)";
         } else {
           var c = Math.cos(t.angle);
@@ -434,8 +477,12 @@
           x = width / 2 + c * reach;
           y = height / 2 + s * reach;
           node.classList.remove("is-over");
-          node.style.transform = "translate(" + x + "px," + y + "px) rotate(" + Math.atan2(s, c) + "rad)";
+          // Turn the arrow only, so a label above it stays upright.
+          node.style.setProperty("--arrow", Math.atan2(s, c) + "rad");
+          node.style.transform = "translate(" + x + "px," + y + "px)";
         }
+        var label = node.querySelector("[data-marker-label]");
+        if (label) label.textContent = t.label || "";
       }
 
       function start() {
@@ -469,6 +516,7 @@
         killBadge.className = "hud-badge " + (mode === "ctf" ? "target" : "bug");
         killBox.setAttribute("aria-label", mode === "ctf" ? "Takedowns" : "Bugs squished");
         teamButton.hidden = mode !== "ctf";
+        spectateButton.hidden = true;
         root._battle = battleModule.startBattle(root, hud, coop
           ? { net: net, castle: net.castle(), mode: mode, teams: net.castle().teams }
           : { buildId: Sandbox.battleBuildId, mode: mode });
@@ -487,9 +535,26 @@
         start();
       }
 
+      function syncSpectateButton() {
+        var battle = root._battle;
+        var can = mode === "ctf" && started && !over && battle && battle.canSpectate && battle.canSpectate();
+        spectateButton.hidden = !can;
+        if (can) spectateButton.textContent = battle.spectating() ? "Stop spectating" : "Spectate";
+      }
       teamButton.addEventListener("click", function () {
         if (over || mode !== "ctf" || !root._battle || !root._battle.changeTeam) return;
         root._battle.changeTeam();
+      });
+      spectateButton.addEventListener("click", function () {
+        if (over || mode !== "ctf" || !root._battle || !root._battle.toggleSpectate) return;
+        // Grab the mouse while this click is still the user gesture, then close
+        // the pause menu. If the grab fails, stay in the battle and wait for a
+        // click instead of putting the menu back up.
+        root._battle.play();
+        root._battle.toggleSpectate();
+        syncSpectateButton();
+        hud.setPlaying(true);
+        waitingForClick = true;
       });
       playButton.addEventListener("click", function () {
         if (over && battleModule && net && net.started()) {
@@ -619,7 +684,7 @@
         net = null;
       };
 
-      import("../battle/app.js?v=pk139").then(function (mod) {
+      import("../battle/app.js?v=pk241").then(function (mod) {
         if (id !== loadId) return;
         battleModule = mod;
         start();
@@ -638,6 +703,7 @@
       loadId += 1;
       if (node && node._leaveNet) node._leaveNet();
       if (node && node._unbindMusic) node._unbindMusic();
+      if (node && node._unbindSfx) node._unbindSfx();
       if (node && node._unbindKeys) node._unbindKeys();
       if (node && node._battle) node._battle.stop();
       if (node) node._battle = null;

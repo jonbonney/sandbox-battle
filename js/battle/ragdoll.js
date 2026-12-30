@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "../../vendor/cannon-es/cannon-es.js";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk20";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
 
 const UNIT = PIECE_SIZE.figureHeight / 100;
 // Physics runs in figure units, where the soldier is 100 units tall.
@@ -159,8 +159,8 @@ export function startRagdoll(avatar, terrain, impulse, rest) {
   // the body back up on a flat box. Limbs start below their sockets.
   addBox(torso, 15, 20, 12, 0, 16, -1);
   addSphere(head, 16, 0, 18, 1);
-  addLimb(armL, 6, 14, -3.5, -16);
-  addLimb(armR, 6, 14, 3.5, -16);
+  addLimb(armL, 6, 14, 3.5, -16);
+  addLimb(armR, 6, 14, -3.5, -16);
   addLimb(legL, 6.5, 12, 0, -19);
   addLimb(legR, 6.5, 12, 0, -19);
 

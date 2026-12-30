@@ -1,21 +1,23 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag5";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk23";
-import { createTerrain } from "./terrain.js?v=pk20";
-import { createPlayer } from "./player.js?v=pk23";
-import { createArsenal } from "./weapons.js?v=ctf33";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag29";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk60";
+import { createTerrain } from "./terrain.js?v=foot19";
+import { createPlayer } from "./player.js?v=pk53";
+import { createArsenal } from "./weapons.js?v=ctf58";
 
-import { createSounds } from "./sounds.js?v=mp31";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk20";
+import { createSounds, stereoPan } from "./sounds.js?v=foot12";
+import { sfxLevel } from "./sfx-mix.js?v=sfx5";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk42";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk20";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk20";
-import { createRemotePlayers } from "./remote-players.js?v=pk95";
+import { createCarver } from "./carve.js?v=pk44";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk42";
+import { createRemotePlayers } from "./remote-players.js?v=pk153";
 import { loadLook } from "../look.js?v=look8";
-import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk22";
-import { bindFlagBattle, unbindFlagBattle, debugHoldColor } from "./flag-hold.js?v=flag5";
-import { STAND_TIME } from "./ragdoll.js?v=rag19";
-import { createBots } from "./bots.js?v=pk47";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk48";
+import { bindFlagBattle, unbindFlagBattle, debugHoldColor, savedTeamSize } from "./flag-hold.js?v=flag7";
+import { STAND_TIME } from "./ragdoll.js?v=rag44";
+import { createBots } from "./bots.js?v=pk87";
+import { createAutocam } from "./autocam.js?v=cam28";
 
 export { assignTeams };
 
@@ -122,6 +124,7 @@ export function startBattle(root, hud, options) {
   const BASE_FOV = 72;
   const SPRINT_FOV = 78;
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.003, 30);
+  if (window.Sandbox && window.Sandbox.ambient) window.Sandbox.ambient.listen(camera);
   let fov = BASE_FOV;
   // Co-op: the session, and the host's castle that everyone plays on.
   const net = (options && options.net) || null;
@@ -164,8 +167,14 @@ export function startBattle(root, hud, options) {
     spawn.x += (me ? me.slot : 0) * SPAWN_SPACING;
   }
   const player = createPlayer(camera, terrain, spawn);
+  const autocam = createAutocam(camera, terrain, PIECE_SIZE.figureHeight);
   const targets = world.scene.children.slice();
   const sounds = createSounds();
+  // Toy-scale stride: a step every few centimeters of grounded travel.
+  const FOOT_STRIDE = 0.042;
+  const FOOT_MIN_SPEED = 0.025;
+  const FOOT_TELEPORT = 0.2;
+  const footTrack = new Map();
   const flag = createFlag({ scene: world.scene, terrain: terrain, camera: camera, targets: targets });
   // Solo, or the co-op host: runs the bugs and waves. Co-op guests mirror them.
   const sim = !net || net.isHost;
@@ -177,6 +186,11 @@ export function startBattle(root, hud, options) {
   let clockShown = -1;
   // Knocked out in co-op: watching until the wave is cleared.
   let down = false;
+  // Debug spectator: floating camera, with a bot filling this soldier's slot.
+  let spectating = false;
+  let autocamOn = false;
+  // Spectator view cycle: 0 all, 1 no nameplates, 2 also no flag markers, 3 clean.
+  let spectateView = 0;
   // Guests wait for the host to plant the flag instead.
   let placing = sim && !ctf;
   let flagAlert = 0;
@@ -186,7 +200,7 @@ export function startBattle(root, hud, options) {
   let hostFirst = 0;
   let hostAllOut = false;
   // Other soldiers: co-op teammates, everyone else in a match, and bots.
-  const teammates = createRemotePlayers({ scene: world.scene, terrain: terrain });
+  const teammates = createRemotePlayers({ scene: world.scene, terrain: terrain, targets: targets });
   const knocks = new Map();
   // Host: bots evening out capture the flag teams.
   let bots = null;
@@ -387,7 +401,7 @@ export function startBattle(root, hud, options) {
 
   // Feet of a player who's up: us, or a teammate's last pose.
   function positionOf(id) {
-    if (id === selfId) return down ? null : player.position;
+    if (id === selfId) return down || spectating ? null : player.position;
     if (bots && bots.has(id)) return bots.position(id);
     if (!teammates) return null;
     return teammates.positions().find(function (p) { return p.id === id; }) || null;
@@ -408,7 +422,7 @@ export function startBattle(root, hud, options) {
       const team = ctf.teamOf(p.id);
       if (!team) return p;
       const color = TEAMS[team].color;
-      return Object.assign({}, p, { color: color, hideTag: team !== myTeam, look: Object.assign({}, p.look || {}, { shirt: color }) });
+      return Object.assign({}, p, { color: color, hideTag: spectating ? spectateView >= 1 : team !== myTeam, look: Object.assign({}, p.look || {}, { shirt: color }) });
     });
   }
 
@@ -510,7 +524,7 @@ export function startBattle(root, hud, options) {
   }
 
   function takeHit(hit) {
-    if (over || !ctf || !isRival(hit.by)) return;
+    if (over || !ctf || spectating || !isRival(hit.by)) return;
     if (down && !stunned) return;
     const knock = knockFromHit(hit);
     health = Math.max(0, health - (Number(hit.a) || 0));
@@ -652,6 +666,10 @@ export function startBattle(root, hud, options) {
     return TEAMS[team].name.replace(/s$/, "");
   }
 
+  function teamFlag(team) {
+    return "the " + TEAMS[team].name + "' flag";
+  }
+
   function onCtfChange(state, event) {
     const team = ctf.teamOf(selfId);
     if (team && team !== myTeam) {
@@ -668,7 +686,7 @@ export function startBattle(root, hud, options) {
         player.teleport(spawn);
       }
       if (hud.setTeam) hud.setTeam(team, TEAMS[team]);
-      hud.banner("You're a " + teamNoun(team), "Grab the " + TEAMS[otherTeam(team)].name + "' flag and bring it back to your end");
+      if (!spectating) hud.banner("You're a " + teamNoun(team), "Grab the " + TEAMS[otherTeam(team)].name + "' flag and bring it back to your end");
     }
     if (bots) bots.sync(state);
     if (teammates) teammates.setRoster(roster(), selfId);
@@ -678,16 +696,21 @@ export function startBattle(root, hud, options) {
     if (event.k === "cap") {
       if (mine) sounds.waveClear();
       else sounds.waveStart();
-      if (event.by === selfId) hud.banner("You scored!", "+1 for the " + TEAMS[myTeam].name);
+      if (spectating) hud.banner(TEAMS[event.t].name + " score!", nameOf(event.by) + " brought back " + teamFlag(otherTeam(event.t)));
+      else if (event.by === selfId) hud.banner("You scored!", "+1 for the " + TEAMS[myTeam].name);
       else if (mine) hud.banner(TEAMS[myTeam].name + " score!", nameOf(event.by) + " brought back the " + TEAMS[otherTeam(myTeam)].name + "' flag");
       else hud.banner(TEAMS[event.t].name + " score", nameOf(event.by) + " got away with your flag");
     } else if (event.k === "grab") {
-      sounds.thunk();
-      if (event.by === selfId && !mine) hud.banner("You've got their flag!", "Bring it back to your end of the sandbox");
+      sounds.thunk(1, stereoPan(flag.state.position.x, flag.state.position.z, camera));
+      noteAutocamGrab(event.by);
+      if (spectating) {
+        const grabberTeam = ctf.teamOf(event.by);
+        if (grabberTeam && grabberTeam !== event.t) hud.banner(nameOf(event.by) + " took " + teamFlag(event.t));
+      } else if (event.by === selfId && !mine) hud.banner("You've got their flag!", "Bring it back to your end of the sandbox");
       else if (event.by === selfId) hud.banner("You picked up your flag", "Press E to put it down somewhere safer");
       else if (mine && isRival(event.by)) hud.banner("Your flag was taken!", nameOf(event.by) + " has it. Stop them before they reach their end");
     } else if (event.k === "drop") {
-      sounds.thunk();
+      sounds.thunk(1, stereoPan(flag.state.position.x, flag.state.position.z, camera));
     }
   }
 
@@ -705,6 +728,7 @@ export function startBattle(root, hud, options) {
     flag: flag.state,
     targets: soldiers,
     listener: player.position,
+    camera: camera,
     puppet: !sim,
     onHit: function (id, amount, dir, point, pierce) {
       send("hit", { i: id, a: amount, d: dir ? fromVec(dir) : null, p: point ? fromVec(point) : null, x: pierce ? 1 : 0 });
@@ -762,6 +786,7 @@ export function startBattle(root, hud, options) {
     craterRadius: CRATER_RADIUS,
     onShot: function (shot) {
       if (net) net.sendAct({ s: shot });
+      noteAutocamFire(selfId, shot);
     },
     onBoom: function (point, n) {
       if (net) net.sendAct({ b: [fromVec(point), fromVec(n)] });
@@ -770,7 +795,7 @@ export function startBattle(root, hud, options) {
       if (net) net.sendAct({ m: fromVec(point) });
     },
     splashSelf: function (amount, knock) {
-      if (over || (down && !stunned)) return;
+      if (over || spectating || (down && !stunned)) return;
       const scaled = Math.round(amount * (ctf ? PVP_SCALE : 1) * 10) / 10;
       if (!ctf) {
         hurt(scaled);
@@ -859,7 +884,7 @@ export function startBattle(root, hud, options) {
       smoke: function () { return gun.smokeClouds(); },
       humans: function () {
         const list = [];
-        if (!down || stunned) {
+        if (!spectating && (!down || stunned)) {
           const rag = stunned && teammates.ragdollState(selfId);
           list.push({
             id: selfId,
@@ -902,6 +927,7 @@ export function startBattle(root, hud, options) {
       fired: function (id, shot) {
         gun.remoteShot(shot, teammates.fired(id, shot));
         send("bact", { i: id, s: shot });
+        noteAutocamFire(id, shot);
       }
     });
   }
@@ -935,7 +961,10 @@ export function startBattle(root, hud, options) {
     netOff.push(net.on("pose", teammates.setPose));
     // What teammates' weapons are doing, just for show: the damage is dealt by whoever fired.
     netOff.push(net.on("act", function (peerId, act) {
-      if (act.s) gun.remoteShot(act.s, teammates.fired(peerId, act.s));
+      if (act.s) {
+        gun.remoteShot(act.s, teammates.fired(peerId, act.s));
+        noteAutocamFire(peerId, act.s);
+      }
       if (Array.isArray(act.b)) gun.blastEffects(toVec(act.b[0]), toVec(act.b[1]), false);
       if (Array.isArray(act.m)) gun.remoteSmoke(toVec(act.m));
       if (Array.isArray(act.d)) {
@@ -990,7 +1019,12 @@ export function startBattle(root, hud, options) {
         on("ctfJoin", function (d, peerId) { send("clock", timeLeft, peerId); });
       } else {
         on("bpose", function (d) { if (d) teammates.setPose(d.i, d.q); });
-        on("bact", function (d) { if (d && d.s) gun.remoteShot(d.s, teammates.fired(d.i, d.s)); });
+        on("bact", function (d) {
+          if (d && d.s) {
+            gun.remoteShot(d.s, teammates.fired(d.i, d.s));
+            noteAutocamFire(d.i, d.s);
+          }
+        });
         on("craters", function (list) {
           if (!Array.isArray(list)) return;
           list.forEach(function (at) { carver.carve(toVec(at), Math.min(at[3] || CRATER_RADIUS, CRATER_RADIUS)); });
@@ -1038,7 +1072,7 @@ export function startBattle(root, hud, options) {
       });
       on("flag", function (f) {
         standFlag(f);
-        sounds.thunk();
+        sounds.thunk(1, stereoPan(flag.state.position.x, flag.state.position.z, camera));
         hud.banner("Flag planted!", "Defend it from the bugs");
       });
       on("flagHit", function (left) {
@@ -1113,10 +1147,10 @@ export function startBattle(root, hud, options) {
     const rising = stunned && stunRise > 0;
     const pose = [
       round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
-      state.crouching ? 1 : 0, down && !rising ? 1 : 0, weapon, state.running ? 1 : 0,
+      state.crouching ? 1 : 0, (down && !rising) || spectating ? 1 : 0, weapon, state.running ? 1 : 0,
       state.grounded || state.climbing ? 0 : 1, placing ? 1 : carriedCode()
     ];
-    const knock = down && !rising ? knocks.get(selfId) : null;
+    const knock = down && !rising && !spectating ? knocks.get(selfId) : null;
     if (knock) pose.push(round(knock.x), round(knock.y), round(knock.z));
     if (pose[6]) pose[14] = stunned ? 1 : 0;
     if (!down) knocks.delete(selfId);
@@ -1158,6 +1192,27 @@ export function startBattle(root, hud, options) {
 
   // Where on screen to point at a world spot: a marker over it when it's in
   // view, otherwise an arrow on the screen edge.
+  // Terrain between the camera and a point hides it. A flag behind the camera
+  // is out of sight even when nothing solid is in the way.
+  function inSight(point) {
+    viewPoint.copy(point).applyMatrix4(camera.matrixWorldInverse);
+    if (viewPoint.z >= 0) return false;
+    const eye = camera.position;
+    const dx = point.x - eye.x;
+    const dy = point.y - eye.y;
+    const dz = point.z - eye.z;
+    const dist = Math.hypot(dx, dy, dz);
+    const steps = Math.max(1, Math.ceil(dist / 0.015));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const y = eye.y + dy * t;
+      if (terrain.heightAt(eye.x + dx * t, eye.z + dz * t, y) > y + 0.002) return false;
+    }
+    return true;
+  }
+
+  // Where on screen to point at a world spot: a marker over it when it's in
+  // view, otherwise an arrow on the screen edge.
   function screenSpot(point) {
     viewPoint.copy(point).applyMatrix4(camera.matrixWorldInverse);
     screenPoint.copy(point).project(camera);
@@ -1183,19 +1238,108 @@ export function startBattle(root, hud, options) {
 
   // Our own flag gets the big marker in our team color, unless we're carrying
   // it or the other team has it; while we carry the enemy flag, our end does
-  // and our flag drops to an arrow. The enemy flag is never marked: finding it
-  // is the game.
+  // and our flag drops to an arrow. The enemy flag gets a capture marker only
+  // while it is standing and in line of sight.
   const homeSpot = new THREE.Vector3();
   const ownFlagSpot = new THREE.Vector3();
+  const enemyFlagSpot = new THREE.Vector3();
   let hintText = null;
   // Both hands are on the flag pole while carrying a flag, so no shooting.
   let holding = false;
   function gunReady() {
-    return active && !placing && !down && !holding;
+    return active && !placing && !down && !holding && !spectating;
+  }
+  function setSpectating(on) {
+    if (!ctf || !sim || over) return false;
+    on = !!on;
+    if (on === spectating) return spectating;
+    if (on) ctf.setSpectator(selfId, true);
+    spectating = on;
+    spectateView = 0;
+    player.setSpectate(on);
+    if (!on) setAutocamMode(false);
+    if (!on) ctf.setSpectator(selfId, false);
+    gun.setEnabled(gunReady());
+    if (hud.setSpectating) hud.setSpectating(on);
+    if (hud.setSpectateView) hud.setSpectateView(0);
+    if (on && hud.setDown) hud.setDown(false);
+    else if (down) showRespawn();
+    if (teammates) teammates.setRoster(roster(), selfId);
+    return spectating;
+  }
+  function applySpectateView() {
+    if (hud.setSpectateView) hud.setSpectateView(spectating ? spectateView : 0);
+    if (teammates) teammates.setRoster(roster(), selfId);
+  }
+  function cycleSpectateView() {
+    if (!spectating) return spectateView;
+    spectateView = (spectateView + 1) % 4;
+    applySpectateView();
+    return spectateView;
+  }
+  function autocamSubjects() {
+    const list = [];
+    function tag(p) {
+      p.carry = ctf ? ctf.carrying(p.id) : "";
+      p.team = ctf ? ctf.teamOf(p.id) : "";
+      if (!Number.isFinite(p.yaw)) p.yaw = 0;
+      if (!Number.isFinite(p.pitch)) p.pitch = 0;
+      p.crouch = !!p.crouch;
+      return p;
+    }
+    const botPose = {};
+    if (bots) {
+      bots.poses().forEach(function (entry) {
+        botPose[entry[0]] = entry[1];
+      });
+    }
+    if (ctf) {
+      Object.keys(ctf.state().bots).forEach(function (id) {
+        const feet = bots && bots.feet(id);
+        const pose = botPose[id];
+        if (feet) list.push(tag({
+          id: id, x: feet.x, y: feet.y, z: feet.z, yaw: bots.yaw(id),
+          pitch: pose ? pose[4] : 0, crouch: pose ? !!pose[5] : false
+        }));
+      });
+    }
+    if (teammates) {
+      const seen = {};
+      teammates.positions().forEach(function (p) {
+        seen[p.id] = true;
+        list.push(tag(p));
+      });
+      roster().forEach(function (p) {
+        if (seen[p.id] || (bots && bots.has(p.id))) return;
+        const spot = teammates.spot(p.id);
+        if (spot) list.push(tag(spot));
+      });
+    }
+    return list;
+  }
+  function setAutocamMode(on) {
+    on = !!on && spectating;
+    if (on === autocamOn) return autocamOn;
+    autocamOn = on;
+    player.setAutocam(on);
+    if (on) autocam.start(autocamSubjects());
+    return autocamOn;
+  }
+  function gunshot(shot) {
+    const w = shot && Number(shot.w);
+    return w === 0 || w === 1 || w === 2 || w === 3;
+  }
+  function noteAutocamFire(id, shot) {
+    if (!spectating || !autocamOn || !id || !gunshot(shot)) return;
+    autocam.fired(id, autocamSubjects());
+  }
+  function noteAutocamGrab(id) {
+    if (!spectating || !autocamOn || !id) return;
+    autocam.grabbed(id, autocamSubjects());
   }
   bindFlagBattle({
     hold: function (color) {
-      const carried = ctf && !down ? ctf.carrying(selfId) : "";
+      const carried = ctf && !down && !spectating ? ctf.carrying(selfId) : "";
       holding = !!color || !!carried;
       gun.holdFlag(color || (carried ? TEAMS[carried].color : ""));
       gun.setEnabled(gunReady());
@@ -1207,14 +1351,23 @@ export function startBattle(root, hud, options) {
     setTeamSize: function (size) {
       if (!ctf || !sim) return ctf ? ctf.teamSize() : 1;
       return ctf.setTeamSize(size);
-    }
+    },
+    spectateInfo: function () {
+      return { ctf: !!ctf, host: !!sim, on: spectating };
+    },
+    setSpectate: setSpectating
   });
+  // A refresh starts the match over. Put the debug team size back before play.
+  if (ctf && sim) {
+    const saved = savedTeamSize();
+    if (saved) ctf.setTeamSize(saved);
+  }
   function colored(spot, color) {
     spot.color = color;
     return spot;
   }
   function showCtf() {
-    const carried = down ? "" : ctf.carrying(selfId);
+    const carried = down || spectating ? "" : ctf.carrying(selfId);
     const shown = debugHoldColor() || carried;
     if (!!shown !== holding) {
       holding = !!shown;
@@ -1229,16 +1382,47 @@ export function startBattle(root, hud, options) {
     const ownColor = TEAMS[myTeam].color;
     let marker = null;
     let arrows = [];
+    let enemyMarker = null;
+    if (spectating) {
+      // Watchers get a permanent team marker on each flag, including while it is carried.
+      if (spectateView < 2) {
+        if (ctf.flagPoint("red", ownFlagSpot)) {
+          marker = colored(screenSpot(ownFlagSpot), TEAMS.red.color);
+          marker.label = TEAMS.red.name;
+        }
+        if (ctf.flagPoint("blue", enemyFlagSpot)) {
+          enemyMarker = colored(screenSpot(enemyFlagSpot), TEAMS.blue.color);
+          enemyMarker.label = TEAMS.blue.name;
+        }
+      }
+      hud.setFlagMarker(marker);
+      if (hud.setEnemyMarker) hud.setEnemyMarker(enemyMarker);
+      if (hud.setTrackers) hud.setTrackers([]);
+      if (hintText && hud.setHint) hud.setHint("");
+      hintText = "";
+      return;
+    }
     if (carried === rival) {
       marker = screenSpot(ctf.homePoint(myTeam, player.position.z, homeSpot));
-      if (ownSeen) arrows = [colored(screenSpot(ownFlagSpot), ownColor)];
+      marker.label = "CAPTURE";
+      if (ownSeen) {
+        arrows = [colored(screenSpot(ownFlagSpot), ownColor)];
+        arrows[0].label = "DEFEND";
+      }
     } else if (ownSeen) {
       marker = colored(screenSpot(ownFlagSpot), ownColor);
+      marker.label = "DEFEND";
+    }
+    const enemyFlag = ctf.state().flags[rival];
+    if (carried !== rival && !enemyFlag.carrier && ctf.flagPoint(rival, enemyFlagSpot) && inSight(enemyFlagSpot)) {
+      enemyMarker = colored(screenSpot(enemyFlagSpot), TEAMS[rival].color);
+      enemyMarker.label = "CAPTURE";
     }
     hud.setFlagMarker(marker);
+    if (hud.setEnemyMarker) hud.setEnemyMarker(enemyMarker);
     if (hud.setTrackers) hud.setTrackers(arrows);
     let text = "";
-    if (active && !down) {
+    if (active && !down && !spectating) {
       const near = carried ? "" : ctf.flagNear(player.position, myTeam);
       if (carried === rival) text = "Get the " + TEAMS[rival].name + "' flag to your end · E to drop it";
       else if (carried) text = "Carrying your flag · E to put it down";
@@ -1249,7 +1433,21 @@ export function startBattle(root, hud, options) {
   }
 
   function onCtfKey(event) {
-    if (!ctf || !active || down || event.repeat || event.key.toLowerCase() !== "e") return;
+    if (!ctf || event.repeat) return;
+    const key = event.key.toLowerCase();
+    if (key === "v") {
+      if (!spectating) return;
+      event.preventDefault();
+      cycleSpectateView();
+      return;
+    }
+    if (!active || key !== "e") return;
+    if (spectating) {
+      event.preventDefault();
+      setAutocamMode(!autocamOn);
+      return;
+    }
+    if (down) return;
     ctf.interact(player.position);
   }
 
@@ -1300,7 +1498,7 @@ export function startBattle(root, hud, options) {
     setActive(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     if (sim) send("over", info);
-    hud.gameOver({ reason: "time", score: info.score, winner: info.winner, team: myTeam, coop: !!net, host: sim });
+    hud.gameOver({ reason: "time", score: info.score, winner: info.winner, team: myTeam, spectating: spectating, coop: !!net, host: sim });
   }
 
   // `result` carries the host's wave and kill count to co-op guests.
@@ -1319,7 +1517,7 @@ export function startBattle(root, hud, options) {
     if (!active || !placing || event.button !== 0) return;
     if (!flag.plant()) return;
     placing = false;
-    sounds.thunk();
+    sounds.thunk(1, stereoPan(flag.state.position.x, flag.state.position.z, camera));
     hud.setPlacing(false);
     hud.banner("Flag planted!", "Defend it from the bugs");
     gun.setEnabled(gunReady());
@@ -1336,11 +1534,72 @@ export function startBattle(root, hud, options) {
   }
 
   function onMouseMove(event) {
-    if (active && document.pointerLockElement === canvas) player.look(event.movementX, event.movementY);
+    if (!(active && document.pointerLockElement === canvas)) return;
+    if (autocamOn && (Math.abs(event.movementX) > 2 || Math.abs(event.movementY) > 2)) setAutocamMode(false);
+    player.look(event.movementX, event.movementY);
+  }
+
+  function footFalloff(x, y, z) {
+    const d = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    const maxDist = sfxLevel("footMaxDist");
+    if (!(maxDist > 0) || d >= maxDist) return 0;
+    const gain = Math.min(1, 0.28 / (d + 0.08));
+    const fadeStart = maxDist * 0.75;
+    if (d <= fadeStart) return gain;
+    return gain * ((maxDist - d) / (maxDist - fadeStart));
+  }
+
+  function footSpeedGain(speed) {
+    return Math.max(0.28, Math.min(1.4, speed / 0.15));
+  }
+
+  function playWalkerStep(id, x, y, z, dt, grounded) {
+    let track = footTrack.get(id);
+    if (!track) {
+      footTrack.set(id, { x: x, z: z, dist: 0 });
+      return;
+    }
+    const moved = Math.hypot(x - track.x, z - track.z);
+    track.x = x;
+    track.z = z;
+    if (!grounded || moved > FOOT_TELEPORT) {
+      track.dist = 0;
+      return;
+    }
+    const speed = dt > 0 ? moved / dt : 0;
+    if (speed < FOOT_MIN_SPEED) return;
+    track.dist += moved;
+    if (track.dist < FOOT_STRIDE) return;
+    track.dist %= FOOT_STRIDE;
+    const volume = footSpeedGain(speed) * footFalloff(x, y, z) * (id === selfId ? sfxLevel("footSelf") : 1);
+    if (!(volume > 0.015)) return;
+    sounds.footstep(terrain.surfaceAt(x, z, y), volume, id === selfId ? 0 : stereoPan(x, z, camera));
+  }
+
+  function updateFootsteps(dt) {
+    const live = Object.create(null);
+    if (!spectating && !down) {
+      const state = player.state();
+      const p = player.position;
+      live[selfId] = true;
+      playWalkerStep(selfId, p.x, p.y, p.z, dt, !!(state.grounded && !state.climbing));
+    }
+    if (teammates) {
+      teammates.positions().forEach(function (p) {
+        if (p.prone) return;
+        live[p.id] = true;
+        const ground = terrain.heightAt(p.x, p.z, p.y);
+        playWalkerStep(p.id, p.x, p.y, p.z, dt, p.y <= ground + 0.006);
+      });
+    }
+    Array.from(footTrack.keys()).forEach(function (id) {
+      if (!live[id]) footTrack.delete(id);
+    });
   }
 
   function requestPlay() {
     if (over || document.pointerLockElement === canvas) return;
+    sounds.unlock();
     try {
       const request = canvas.requestPointerLock();
       if (request && request.catch) request.catch(onLockError);
@@ -1407,8 +1666,11 @@ export function startBattle(root, hud, options) {
     try {
       const dt = Math.min(clock.getDelta(), 0.05);
       world.update(clock.elapsedTime);
+      if (spectating && autocamOn && player.wantsFly()) setAutocamMode(false);
       player.update(dt);
-      const wantFov = player.state().running ? SPRINT_FOV : BASE_FOV;
+      if (spectating && autocamOn) autocam.update(dt, autocamSubjects());
+      const zoomFov = spectating && autocamOn ? autocam.fov() : null;
+      const wantFov = Number.isFinite(zoomFov) ? zoomFov : (player.state().running ? SPRINT_FOV : BASE_FOV);
       fov += (wantFov - fov) * Math.min(1, dt * 8);
       if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov;
@@ -1430,9 +1692,9 @@ export function startBattle(root, hud, options) {
         } else if (down) {
           respawnIn -= dt;
           if (respawnIn <= 0) respawn();
-          else showRespawn();
+          else if (!spectating) showRespawn();
         }
-        if (active && !down) ctf.touch(player.position, dt);
+        if (active && !down && !spectating) ctf.touch(player.position, dt);
         if (bots && (net || active)) bots.update(dt);
         ctf.update(dt);
         tickClock(dt);
@@ -1457,8 +1719,9 @@ export function startBattle(root, hud, options) {
       if (net) sendPose(dt);
       if (bots) sendBotPoses(dt);
       if (teammates) teammates.update(dt);
+      updateFootsteps(dt);
       if (ctf) recoverBots(dt);
-      if (down && teammates) {
+      if (down && !spectating && teammates) {
         const corpse = teammates.corpsePoint();
         if (corpse) {
           const yaw = camera.rotation.y;
@@ -1480,7 +1743,7 @@ export function startBattle(root, hud, options) {
       if (!draw) return;
       renderer.clear();
       renderer.render(world.scene, camera);
-      if ((!placing || holding) && !down) gun.render(renderer);
+      if ((!placing || holding) && !down && !spectating && !player.state().spectating) gun.render(renderer);
       if (ctf) {
         showCtf();
       } else {
@@ -1504,8 +1767,26 @@ export function startBattle(root, hud, options) {
   return {
     play: requestPlay,
     changeTeam: changeTeam,
+    canSpectate: function () { return !!(ctf && sim && !over); },
+    spectating: function () { return spectating; },
+    toggleSpectate: function () { return setSpectating(!spectating); },
+    spectateView: function () { return spectating ? spectateView : 0; },
+    autocam: function () { return autocamOn; },
+    toggleAutocam: function () { return spectating ? setAutocamMode(!autocamOn) : false; },
+    autocamShot: function () { return autocamOn ? autocam.shotName() : ""; },
+    autocamCam: function () {
+      if (!autocamOn) return null;
+      return {
+        shot: autocam.shotName(),
+        fov: camera.fov,
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z
+      };
+    },
     isOver: function () { return over; },
     stop: function () {
+      if (window.Sandbox && window.Sandbox.ambient) window.Sandbox.ambient.unlisten(camera);
       running = false;
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", onVisibility);

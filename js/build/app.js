@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=flag5";
+import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=flag29";
 import { createFlyCamera } from "./fly-camera.js?v=mp31";
-import { createSandTools } from "./bucket.js?v=pk23";
-import { createInventory } from "./inventory.js?v=pk9";
+import { createSandTools } from "./bucket.js?v=pk60";
+import { createInventory } from "./inventory.js?v=pk11";
 
 const THUMB_WIDTH = 320;
 const THUMB_HEIGHT = 180;
@@ -36,6 +36,7 @@ export function startBuild(root) {
 
   const world = createSandboxWorld(renderer, { fullYard: true });
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 40);
+  if (window.Sandbox && window.Sandbox.ambient) window.Sandbox.ambient.listen(camera);
   const fly = createFlyCamera(camera, canvas);
   const tools = createSandTools({
     canvas: canvas,
@@ -187,6 +188,7 @@ export function startBuild(root) {
       return { name: build ? build.name : "New build", pieces: tools.exportPieces() };
     },
     stop: function () {
+      if (window.Sandbox && window.Sandbox.ambient) window.Sandbox.ambient.unlisten(camera);
       running = false;
       cancelAnimationFrame(frame);
       observer.disconnect();

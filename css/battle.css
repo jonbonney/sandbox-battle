@@ -649,6 +649,31 @@ body[data-screen="battle"] {
   display: none;
 }
 
+.battle-screen.is-spectating .health,
+.battle-screen.is-spectating .hotbar,
+.battle-screen.is-spectating .ammo,
+.battle-screen.is-spectating .kill-count,
+.battle-screen.is-spectating .team-chip,
+.battle-screen.is-spectating .crosshair {
+  display: none;
+}
+
+.battle-screen.is-spectating .marker-label {
+  color: var(--marker, #fff);
+}
+
+.battle-screen.is-spectating.is-spectate-markers-off .flag-marker {
+  display: none;
+}
+
+.battle-screen.is-spectating.is-spectate-clean > *:not(canvas):not(.build-menu) {
+  display: none !important;
+}
+
+body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .version-watermark {
+  display: none;
+}
+
 .battle-screen.is-ctf .kill-feed {
   position: absolute;
   top: 92px;
@@ -659,6 +684,10 @@ body[data-screen="battle"] {
   gap: 6px;
   max-width: min(320px, calc(100% - 44px));
   pointer-events: none;
+}
+
+.battle-screen.is-spectating.is-ctf .kill-feed {
+  top: 22px;
 }
 
 .kill-feed-row {
@@ -873,6 +902,7 @@ body[data-screen="battle"] {
   background: var(--marker, #ff5a3c);
   clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%);
   filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
+  transform: rotate(var(--arrow, 0rad));
   animation: bug-tracker-pulse 0.9s ease-in-out infinite alternate;
 }
 
@@ -882,6 +912,31 @@ body[data-screen="battle"] {
   width: 18px;
   height: 16px;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform: none;
+}
+
+.marker-label {
+  position: absolute;
+  left: 0;
+  bottom: 22px;
+  transform: translateX(-50%);
+  color: #fff;
+  font-family: "Segoe UI Black", "Arial Black", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.marker-label:empty {
+  display: none;
+}
+
+.bug-tracker.is-over .marker-label {
+  bottom: 46px;
 }
 
 .flag-marker::before {
@@ -920,6 +975,42 @@ body[data-screen="battle"] {
 
 .flag-hint[hidden],
 .down-hint[hidden] {
+  display: none;
+}
+
+.spectate-tip {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 2px solid var(--hud-line);
+  border-radius: 999px;
+  background: var(--hud-glass);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  box-shadow: var(--hud-shadow);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.spectate-tip kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 2px solid var(--hud-line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+.spectate-tip[hidden] {
   display: none;
 }
 

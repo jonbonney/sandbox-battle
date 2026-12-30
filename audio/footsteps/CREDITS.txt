@@ -1,0 +1,19 @@
+Kenney Impact Sounds
+https://kenney.nl/assets/impact-sounds
+License: Creative Commons Zero, CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+See KENNEY-LICENSE.txt
+
+These files were copied from the local Kenney pack and renamed for the surfaces they play on:
+
+wood_0.ogg .. wood_4.ogg
+  footstep_wood_000.ogg .. footstep_wood_004.ogg
+  Used for wood and stick.
+
+sand_0.ogg .. sand_4.ogg
+  footstep_grass_000.ogg .. footstep_grass_004.ogg
+  Used for loose sand.
+
+castle_0.ogg .. castle_4.ogg
+  footstep_concrete_000.ogg .. footstep_concrete_004.ogg
+  Used for packed sand.

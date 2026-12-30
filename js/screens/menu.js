@@ -590,7 +590,7 @@
 
     var id = ++backdropId;
     var yard = root.classList.contains("home") ? root : root.querySelector(".home");
-    import("../menu/backdrop.js?v=pk23").then(function (mod) {
+    import("../menu/backdrop.js?v=pk112").then(function (mod) {
       if (id !== backdropId || !yard) return;
       backdrop = mod.startBackdrop(yard);
     }).catch(function (err) {
@@ -869,6 +869,7 @@
       characterView = view === "character";
       if (characterView) rotate = true;
       spinning = characterView && rotate;
+      if (preview && preview.setAnimation && !characterView) preview.setAnimation("idle");
       syncSpinButton();
       paint();
       open();
@@ -880,11 +881,12 @@
       if (preview || loading) return;
       loading = true;
       ready.then(function () {
-        return import("../menu/avatar-preview.js?v=look99");
+        return import("../menu/avatar-preview.js?v=look106");
       }).then(function (mod) {
         loading = false;
         if (isOpen && !preview) {
           preview = mod.startAvatarPreview(stage, look, { spin: spinning, rest: REST_ANGLE });
+          window.__sandboxAvatarPreview = preview;
           pose = spinning + ":" + REST_ANGLE;
           paint();
         }
@@ -899,6 +901,7 @@
       stage.hidden = true;
       if (preview) preview.stop();
       preview = null;
+      if (window.__sandboxAvatarPreview) delete window.__sandboxAvatarPreview;
     }
 
     return { show: show, setSquad: setSquad };
@@ -1159,7 +1162,7 @@
       if (!net || !net.isHost || starting) return;
       starting = true;
       sync();
-      import("../battle/app.js?v=pk139").then(function (mod) {
+      import("../battle/app.js?v=pk241").then(function (mod) {
         starting = false;
         sync();
         if (!net) return;

@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag5";
+import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { stereoPan } from "./sounds.js?v=foot12";
 
 // Insect types. Sizes are toy scale: a worker ant is a bit shorter than the soldier is tall.
 export const INSECTS = {
@@ -56,6 +57,7 @@ export function createInsects(options) {
   const getTargets = options.targets;
   // Where the local soldier is, for how loud a squish sounds.
   const listener = options.listener;
+  const camera = options.camera;
   const puppet = !!options.puppet;
   const onHit = options.onHit || function () {};
   const onBlast = options.onBlast || function () {};
@@ -399,7 +401,7 @@ export function createInsects(options) {
     }
     insect.mode = "walk";
     removeHitbox(insect);
-    sounds.squish(Math.max(0.25, Math.min(1, 0.15 / (distanceToListener(insect) + 0.05))));
+    sounds.squish(Math.max(0.25, Math.min(1, 0.15 / (distanceToListener(insect) + 0.05))), stereoPan(insect.x, insect.z, camera));
     if (!puppet) onKill(insect.typeId);
   }
 
@@ -426,7 +428,7 @@ export function createInsects(options) {
 
   function breakShell(insect) {
     insect.armor = 0;
-    sounds.crack();
+    sounds.crack(stereoPan(insect.x, insect.z, camera));
     insect.shell.forEach(function (half, i) {
       scene.attach(half);
       const side = i === 0 ? -1 : 1;
@@ -727,7 +729,7 @@ export function createInsects(options) {
       if (!goal.flag && insect.chargeCooldown <= 0 && level && flat > 0.1 && flat < 0.4) {
         insect.pose = "windup";
         insect.poseTimer = WINDUP_TIME;
-        sounds.rev();
+        sounds.rev(stereoPan(insect.x, insect.z, camera));
       } else if (Math.hypot(gx, gz) < 0.05 || insect.poseTimer <= 0 || !rollAlong(insect, type.rollSpeed, dt)) {
         // Close enough to bite, bored of rolling, or a wall to climb: back on its legs.
         uncurl(insect);
@@ -744,7 +746,7 @@ export function createInsects(options) {
     } else if (insect.pose === "charge") {
       const r = BALL_R * s;
       if (!rollAlong(insect, type.chargeSpeed, dt)) {
-        sounds.thunk();
+        sounds.thunk(1, stereoPan(insect.x, insect.z, camera));
         insect.pose = "stunned";
         insect.poseTimer = 1.2;
       } else if (!insect.chargeHit) {
@@ -823,7 +825,7 @@ export function createInsects(options) {
       if (insect.biteTimer <= 0) {
         insect.biteTimer = type.bite;
         insect.lunge = 0.25;
-        sounds.bite();
+        sounds.bite(stereoPan(insect.x, insect.z, camera));
         onBite(type.damage, insect, p.flag ? "flag" : "player", p.id, false);
       }
     } else if (insect.mode === "walk") {

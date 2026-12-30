@@ -19,6 +19,43 @@ const BASE_DISTANCE = 310;
 // Arms pivot at the shoulders; facing the camera, the right arm is at -x.
 const SHOULDER_R = new THREE.Vector3(-17, 55, 0);
 const SHOULDER_L = new THREE.Vector3(17, 55, 0);
+const HIP_Y = 28;
+const HIP_X = 9;
+const WALK_SPEED = 0.14;
+const MOVING = 0.02;
+// Battle clips the character preview can play. Speeds match the soldier.
+export const PREVIEW_ANIMS = [
+  { id: "idle", label: "Idle" },
+  { id: "walk", label: "Walk" },
+  { id: "run", label: "Run" },
+  { id: "back", label: "Walk back" },
+  { id: "left", label: "Strafe left" },
+  { id: "right", label: "Strafe right" },
+  { id: "diagFL", label: "Forward left" },
+  { id: "diagFR", label: "Forward right" },
+  { id: "diagBL", label: "Back left" },
+  { id: "diagBR", label: "Back right" },
+  { id: "crouch", label: "Crouch" },
+  { id: "crouchWalk", label: "Crouch walk" },
+  { id: "jump", label: "Jump" },
+  { id: "reload", label: "Reload" }
+];
+const CLIPS = {
+  idle: {},
+  walk: { speed: WALK_SPEED, fwd: WALK_SPEED },
+  run: { speed: 0.25, fwd: 0.25, run: 1 },
+  back: { speed: WALK_SPEED, fwd: -WALK_SPEED },
+  left: { speed: WALK_SPEED, side: -WALK_SPEED },
+  right: { speed: WALK_SPEED, side: WALK_SPEED },
+  diagFL: { speed: WALK_SPEED, fwd: WALK_SPEED * 0.707, side: -WALK_SPEED * 0.707 },
+  diagFR: { speed: WALK_SPEED, fwd: WALK_SPEED * 0.707, side: WALK_SPEED * 0.707 },
+  diagBL: { speed: WALK_SPEED, fwd: -WALK_SPEED * 0.707, side: -WALK_SPEED * 0.707 },
+  diagBR: { speed: WALK_SPEED, fwd: -WALK_SPEED * 0.707, side: WALK_SPEED * 0.707 },
+  crouch: { crouch: 1 },
+  crouchWalk: { speed: 0.07, fwd: 0.07, crouch: 1 },
+  jump: { jump: 1 },
+  reload: { reload: 1 }
+};
 const HAND = new THREE.Vector3(-4, -20, 2);
 const ITEM_SCALE = 90;
 // How each item is carried: arm angles (YXZ) for the right arm, and either a
@@ -79,6 +116,8 @@ export function startAvatarPreview(host, look, options) {
   const NECK_Y = 60;
   const isHead = (p) => p[2] >= 64;
   const isArm = (p) => p[2] > 26 && p[2] < 64 && Math.abs(p[1]) >= 15;
+  const isLeg = (p) => p[2] <= 26 && p[1] !== 0;
+  const isPelvis = (p) => p[2] > 26 && p[2] < 38 && Math.abs(p[1]) < 12;
   const isEye = (p) => p[2] === 75 && p[5] === 3;
   const isShine = (p) => p[0] === "#fff8ed";
 
@@ -87,6 +126,9 @@ export function startAvatarPreview(host, look, options) {
   const fromNeck = new THREE.Matrix4().makeTranslation(0, NECK_Y, 0);
   const toShoulderR = new THREE.Matrix4().makeTranslation(-SHOULDER_R.x, -SHOULDER_R.y, -SHOULDER_R.z);
   const toShoulderL = new THREE.Matrix4().makeTranslation(-SHOULDER_L.x, -SHOULDER_L.y, -SHOULDER_L.z);
+  const toHipL = new THREE.Matrix4().makeTranslation(HIP_X, -HIP_Y, 0);
+  const toHipR = new THREE.Matrix4().makeTranslation(-HIP_X, -HIP_Y, 0);
+  const toTorso = new THREE.Matrix4().makeTranslation(0, -HIP_Y, 0);
   const turn = new THREE.Matrix4();
   const tilt = new THREE.Euler(0, 0, 0, "YXZ");
   const m = new THREE.Matrix4();
@@ -109,18 +151,30 @@ export function startAvatarPreview(host, look, options) {
     part.scale.set(p[4] * (isShine(p) ? squash : 1), p[5] * squash, p[6]);
     part.rotation.set(0, 0, p[7] || 0);
     part.updateMatrix();
+    fig.hips.updateMatrix();
+    fig.torso.updateMatrix();
+    fig.legL.updateMatrix();
+    fig.legR.updateMatrix();
+    fig.armR.updateMatrix();
+    fig.armL.updateMatrix();
+    fig.headPivot.updateMatrix();
+    const upper = m.multiplyMatrices(fig.hips.matrix, fig.torso.matrix);
     let placed = part.matrix;
-    if (isHead(p)) placed = m.multiplyMatrices(fig.head, part.matrix);
-    else if (isArm(p) && p[1] < 0) placed = m.multiplyMatrices(fig.armR.matrix, toShoulderR).multiply(part.matrix);
-    else if (isArm(p)) placed = m.multiplyMatrices(fig.armL.matrix, toShoulderL).multiply(part.matrix);
+    if (isHead(p)) placed = upper.clone().multiply(fig.headPivot.matrix).multiply(toNeck).multiply(part.matrix);
+    else if (isArm(p) && p[1] < 0) placed = upper.clone().multiply(fig.armR.matrix).multiply(toShoulderR).multiply(part.matrix);
+    else if (isArm(p)) placed = upper.clone().multiply(fig.armL.matrix).multiply(toShoulderL).multiply(part.matrix);
+    else if (isLeg(p) && p[1] < 0) placed = fig.hips.matrix.clone().multiply(fig.legL.matrix).multiply(toHipL).multiply(part.matrix);
+    else if (isLeg(p)) placed = fig.hips.matrix.clone().multiply(fig.legR.matrix).multiply(toHipR).multiply(part.matrix);
+    else if (isPelvis(p)) placed = fig.hips.matrix.clone().multiply(toTorso).multiply(part.matrix);
+    else placed = upper.clone().multiply(toTorso).multiply(part.matrix);
     fig.mesh.setMatrixAt(i, placed);
   }
 
-  function arm(group, shoulder) {
+  function arm(parent, shoulder) {
     const pivot = new THREE.Object3D();
-    pivot.position.copy(shoulder);
+    pivot.position.set(shoulder.x, shoulder.y - HIP_Y, shoulder.z);
     pivot.rotation.order = "YXZ";
-    group.add(pivot);
+    parent.add(pivot);
     pivot.updateMatrix();
     return pivot;
   }
@@ -153,25 +207,133 @@ export function startAvatarPreview(host, look, options) {
   function poseArms(fig, t) {
     const carry = CARRY[fig.itemId];
     const breathe = Math.sin(t * 1.6 + fig.phase) * 0.03;
+    const dip = anim.reload ? 0.45 : 0;
     if (!carry) {
       fig.armR.rotation.set(0, 0, 0);
       fig.armL.rotation.set(0, 0, 0);
     } else {
-      fig.armR.rotation.set(carry.right[1] + breathe, carry.right[0], carry.right[2]);
+      fig.armR.rotation.set(carry.right[1] + breathe + dip, carry.right[0], carry.right[2]);
       fig.armR.updateMatrix();
       if (carry.left) {
-        fig.armL.rotation.set(carry.left[1] - breathe, carry.left[0], carry.left[2]);
+        fig.armL.rotation.set(carry.left[1] - breathe + dip * 0.4, carry.left[0], carry.left[2]);
       } else {
+        fig.hips.updateMatrix();
+        fig.torso.updateMatrix();
         fig.item.updateMatrix();
-        reach.set(0, 0, carry.grip).applyMatrix4(fig.item.matrix).applyMatrix4(fig.armR.matrix).sub(SHOULDER_L).normalize();
+        const armWorld = new THREE.Matrix4().multiplyMatrices(fig.hips.matrix, fig.torso.matrix).multiply(fig.armR.matrix);
+        reach.set(0, 0, carry.grip).applyMatrix4(fig.item.matrix).applyMatrix4(armWorld);
+        const parentInv = new THREE.Matrix4().multiplyMatrices(fig.hips.matrix, fig.torso.matrix).invert();
+        reach.applyMatrix4(parentInv).sub(new THREE.Vector3(SHOULDER_L.x, SHOULDER_L.y - HIP_Y, SHOULDER_L.z)).normalize();
         fig.armL.quaternion.setFromUnitVectors(down, reach);
       }
     }
     fig.armR.updateMatrix();
     fig.armL.updateMatrix();
-    for (let i = 0; i < fig.parts.length; i++) {
-      if (isArm(fig.parts[i])) placePart(fig, i, 0);
+  }
+
+  function ease(current, target, rate, dt) {
+    return current + (target - current) * Math.min(1, dt * rate);
+  }
+
+  // Same limb poses the battle soldier uses, driven by the selected clip.
+  function stepAnim(dt) {
+    const clip = CLIPS[anim.name] || CLIPS.idle;
+    const hop = clip.jump ? Math.max(0, Math.sin(anim.clock * 3.2)) : 0;
+    anim.clock += dt;
+    anim.crouch = ease(anim.crouch, clip.crouch ? 1 : 0, 12, dt);
+    anim.run = ease(anim.run, clip.run ? 1 : 0, 8, dt);
+    anim.air = ease(anim.air, hop > 0.2 ? 1 : 0, 14, dt);
+    anim.reload = !!clip.reload;
+    anim.hop = hop * 18;
+    const fwd = clip.fwd || 0;
+    const side = clip.side || 0;
+    const speed = clip.speed || 0;
+    const pace = Math.hypot(fwd, side);
+    const travel = pace > MOVING ? pace : speed;
+    const dir = pace > MOVING ? 1 / pace : 0;
+    const across = side * dir;
+    let sideW = Math.abs(across);
+    const fwdW = Math.max(0, fwd * dir);
+    const backW = Math.max(0, -fwd * dir);
+    const blend = fwdW + backW + sideW;
+    if (blend > 0) sideW /= blend;
+    if (anim.air < 0.5) anim.stride += travel * dt * ((anim.run > 0.5 ? 70 : 90) + sideW * 110) / (1 + anim.crouch * 0.5);
+  }
+
+  function poseBody(fig) {
+    const clip = CLIPS[anim.name] || CLIPS.idle;
+    const fwd = clip.fwd || 0;
+    const side = clip.side || 0;
+    const speed = clip.speed || 0;
+    const pace = Math.hypot(fwd, side);
+    const moving = speed > MOVING ? Math.min(1.6, speed / WALK_SPEED) : 0;
+    const travel = pace > MOVING ? pace : speed;
+    const dir = pace > MOVING ? 1 / pace : 0;
+    const ahead = fwd * dir;
+    const across = side * dir;
+    let fwdW = Math.max(0, ahead);
+    let backW = Math.max(0, -ahead);
+    let sideW = Math.abs(across);
+    const blend = fwdW + backW + sideW;
+    if (blend > 0) {
+      fwdW /= blend;
+      backW /= blend;
+      sideW /= blend;
+    } else {
+      fwdW = 1;
     }
+    const sideSign = across < 0 ? -1 : 1;
+    const ground = 1 - anim.air;
+    const amp = Math.min(1, moving) * (0.55 + anim.run * 0.35) * (1 - anim.crouch * 0.4) * ground;
+    const swing = Math.sin(anim.stride) * amp;
+    const crouch = anim.crouch;
+    const gait = anim.run * fwdW;
+    const along = fwdW + backW;
+    const diagonal = Math.min(1, 2 * Math.min(along, sideW));
+    const pureSide = sideW * (1 - diagonal);
+    const parallel = 1 - pureSide;
+    const bob = pureSide > 0.5 ? 0 : (moving ? Math.abs(Math.cos(anim.stride)) * (1.2 + gait * 1.5) * ground : 0);
+    const parallelTurn = -sideSign * sideW * 1.45 * ground * (1 - crouch * 0.45);
+    // Strafe holds the hips at 45 degrees for the whole clip.
+    const hipTurn = pureSide > 0.5 ? -sideSign * (Math.PI / 4) * ground : parallelTurn;
+    fig.hips.rotation.y = hipTurn;
+    fig.hips.position.y = HIP_Y - crouch * 11 + bob;
+    fig.torso.rotation.x = crouch * 0.35 + gait * 0.25 * ground - backW * 0.04 * ground + anim.air * 0.12;
+    fig.torso.rotation.y = -hipTurn;
+    const squat = 1 - crouch * 0.4 - anim.air * 0.15;
+    fig.legL.scale.y = fig.legR.scale.y = squat;
+    const walkAmp = Math.min(1, moving) * (0.55 + sideW * 0.18) * (1 - anim.crouch * 0.4) * ground;
+    const walkSwing = Math.sin(anim.stride) * walkAmp;
+    // Back diagonals step a little farther than a straight backpedal. The back
+    // and side terms otherwise cancel, which kept the stride short.
+    const backDiag = backW > 0.2 && sideW > 0.2;
+    const backGain = 0.9;
+    const parallelL = backDiag ? -walkSwing * 1.08 : fwdW * swing - backW * walkSwing * backGain + sideW * walkSwing * parallel;
+    const parallelR = backDiag ? walkSwing * 1.08 : -fwdW * swing + backW * walkSwing * backGain - sideW * walkSwing * parallel;
+    const sideAmp = Math.min(1, moving) * ground * pureSide;
+    // Pendulum from the hip: out from standing, back through standing, then cross, then out again.
+    const phase = Math.sin(anim.stride);
+    const outward = Math.max(0, phase) * 0.42 * sideAmp;
+    const crossed = Math.max(0, -phase) * 0.92 * sideAmp;
+    const face = pureSide > 0.5 ? -hipTurn : 0;
+    fig.legL.position.set(-HIP_X, 0, 0);
+    fig.legR.position.set(HIP_X, 0, 0);
+    fig.legL.rotation.set(
+      parallelL * parallel - crouch * 0.25 - anim.air * 0.55 - crossed * 0.22,
+      face,
+      crouch * -0.3 - anim.air * 0.08 - outward + crossed
+    );
+    fig.legR.rotation.set(
+      parallelR * parallel - crouch * 0.25 + anim.air * 0.3 + crossed * 0.18,
+      face,
+      crouch * 0.3 + anim.air * 0.08 + outward - crossed
+    );
+    fig.hop = anim.hop || 0;
+  }
+
+  function placeFigure(fig, closed) {
+    for (let i = 0; i < fig.parts.length; i++) placePart(fig, i, closed || 0);
+    fig.mesh.instanceMatrix.needsUpdate = true;
   }
 
   function makeFigure(figLook, born) {
@@ -181,10 +343,23 @@ export function startAvatarPreview(host, look, options) {
     const group = new THREE.Group();
     group.add(mesh);
     scene.add(group);
+    const hips = new THREE.Object3D();
+    hips.position.set(0, HIP_Y, 0);
+    group.add(hips);
+    const torso = new THREE.Object3D();
+    hips.add(torso);
+    const legL = new THREE.Object3D();
+    legL.position.set(-HIP_X, 0, 0);
+    legL.rotation.order = "YXZ";
+    hips.add(legL);
+    const legR = new THREE.Object3D();
+    legR.position.set(HIP_X, 0, 0);
+    legR.rotation.order = "YXZ";
+    hips.add(legR);
     const headPivot = new THREE.Object3D();
-    headPivot.position.set(0, NECK_Y, 0);
+    headPivot.position.set(0, NECK_Y - HIP_Y, 0);
     headPivot.rotation.order = "YXZ";
-    group.add(headPivot);
+    torso.add(headPivot);
     const hat = createWornHat(figLook);
     if (hat) {
       hat.position.y = -NECK_Y;
@@ -195,10 +370,14 @@ export function startAvatarPreview(host, look, options) {
       parts: parts,
       mesh: mesh,
       group: group,
+      hips: hips,
+      torso: torso,
+      legL: legL,
+      legR: legR,
       headPivot: headPivot,
       hat: hat,
-      armR: arm(group, SHOULDER_R),
-      armL: arm(group, SHOULDER_L),
+      armR: arm(torso, SHOULDER_R),
+      armL: arm(torso, SHOULDER_L),
       item: null,
       itemId: "",
       head: new THREE.Matrix4(),
@@ -361,11 +540,7 @@ export function startAvatarPreview(host, look, options) {
     turn.makeRotationFromEuler(tilt);
     fig.head.multiplyMatrices(fromNeck, turn).multiply(toNeck);
     fig.headPivot.rotation.set(idle.nod, idle.yaw, idle.roll);
-    const closed = blinkAmount(idle, t);
-    for (let i = 0; i < fig.parts.length; i++) {
-      if (isHead(fig.parts[i])) placePart(fig, i, closed);
-    }
-    fig.mesh.instanceMatrix.needsUpdate = true;
+    fig.closed = blinkAmount(idle, t);
   }
 
   function popScale(fig, t) {
@@ -373,6 +548,14 @@ export function startAvatarPreview(host, look, options) {
     const u = Math.min(1, (t - fig.born) / 0.45);
     const c = 1.7;
     return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+  }
+
+  const anim = { name: "idle", stride: 0, crouch: 0, run: 0, air: 0, reload: false, clock: 0 };
+
+  function setAnimation(name) {
+    anim.name = CLIPS[name] ? name : "idle";
+    anim.stride = 0;
+    return anim.name;
   }
 
   let spin = opts.spin !== false;
@@ -430,15 +613,19 @@ export function startAvatarPreview(host, look, options) {
     resize();
     const glide = Math.min(1, dt * 5);
     const crowd = figures.length > 1;
+    stepAnim(dt);
     figures.forEach(function (fig) {
       fig.group.position.x += (fig.x - fig.group.position.x) * glide;
       fig.group.position.z += (fig.z - fig.group.position.z) * glide;
-      fig.group.position.y = Math.sin(t / 0.9 + fig.phase) * 0.8;
+      poseBody(fig);
+      const idleBob = anim.name === "idle" ? Math.sin(t / 0.9 + fig.phase) * 0.8 : 0;
+      fig.group.position.y = idleBob + (fig.hop || 0);
       // The ones off to the side turn a little toward the middle.
       fig.group.rotation.y = angle - (crowd ? fig.x * 0.003 : 0);
       fig.group.scale.setScalar(popScale(fig, t));
       animateIdle(fig, t, dt);
       poseArms(fig, t);
+      placeFigure(fig, fig.closed);
     });
     // The camera never backs up, so nobody shrinks as the squad grows.
     // Centered on the group, which leans left once a fourth joins.
@@ -456,6 +643,9 @@ export function startAvatarPreview(host, look, options) {
     setLook: setLook,
     setLooks: setLooks,
     setSpin: setSpin,
+    setAnimation: setAnimation,
+    animation: function () { return anim.name; },
+    animations: PREVIEW_ANIMS,
     stop: function () {
       cancelAnimationFrame(frame);
       figures.forEach(dropFigure);

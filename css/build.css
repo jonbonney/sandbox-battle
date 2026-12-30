@@ -676,7 +676,8 @@ body[data-screen="build"] {
   display: none;
 }
 
-.music-control {
+.music-control,
+.sfx-control {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -686,6 +687,10 @@ body[data-screen="build"] {
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
+}
+
+.sfx-control {
+  margin-top: 0;
 }
 
 .music-volume {

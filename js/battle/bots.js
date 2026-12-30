@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk20";
-import { SANDBOX } from "../build/sandbox.js?v=flag5";
-import { createPlayer } from "./player.js?v=pk23";
-import { TEAMS, otherTeam } from "./ctf.js?v=pk22";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
+import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { createPlayer } from "./player.js?v=pk53";
+import { TEAMS, otherTeam } from "./ctf.js?v=pk48";
 
 const FIGURE = PIECE_SIZE.figureHeight;
 const EYE = FIGURE * 0.86;
@@ -94,11 +94,12 @@ export function createBots(options) {
       preferred: null, gun: null, ammo: null, reloading: 0, cooldown: 0, burst: 0, gap: 0, swap: 0,
       target: null, visible: false, unseen: 0, react: 0,
       err: new THREE.Vector3(), errGoal: new THREE.Vector3(), errTimer: 0, settle: 1,
-      look: 0, patrol: null, patrolTime: 0, knowsFlag: false,
+      look: 0, patrol: null, patrolTime: 0, knowsFlag: false, knowsOwn: false,
       last: { x: spot.x, y: body.position.y, z: spot.z }, stuckTimer: 0.5, detour: 0, detourTime: 0,
       avoid: 1, avoidTime: 0, stall: 0, homeDist: null, wasCarrying: false,
       stunned: false, rising: false,
-      strafe: 1, strafeTime: 0, jump: false
+      strafe: 1, strafeTime: 0, step: "diag", retreat: false, jump: false, crouch: false, crouchTime: 0,
+      patrolWait: 0, patrolPaused: false
     };
     bot.preferred = pickLoadout();
     bot.swap = rand(8, 14);
@@ -321,16 +322,25 @@ export function createBots(options) {
       const d = Math.hypot(flag.x - eye.x, flag.z - eye.z);
       if (d < 0.35 || (d < 1.1 && clear(eye.x, eye.y, eye.z, flag.x, flag.y + FIGURE, flag.z))) bot.knowsFlag = true;
     }
+    // Spot our own flag when it has been left upfield.
+    const ownFlag = ctf.state().flags[bot.team];
+    if (ownFlag.carrier || !ctf.upfield(bot.team)) {
+      bot.knowsOwn = false;
+    } else {
+      const d = Math.hypot(ownFlag.x - eye.x, ownFlag.z - eye.z);
+      if (d < 0.35 || (d < 1.1 && clear(eye.x, eye.y, eye.z, ownFlag.x, ownFlag.y + FIGURE, ownFlag.z))) bot.knowsOwn = true;
+    }
   }
 
-  // Where to head: home with their flag, after whoever has ours, to their flag
-  // once it's been spotted, or searching their end for it.
+  // Where to head: home with a flag, after whoever has ours, back to our flag
+  // once it's been seen upfield, to their flag once it's been spotted, or
+  // searching their end for it.
   function goalOf(bot, all) {
     const p = bot.body.position;
     const st = ctf.state();
     const end = TEAMS[bot.team].end;
     const enemy = otherTeam(bot.team);
-    if (ctf.carrying(bot.id) === enemy) {
+    if (ctf.carrying(bot.id)) {
       // Cross the capture line on open sand, clear of the wooden frame.
       const homeZ = SANDBOX.depth / 2 - 0.16;
       return {
@@ -343,14 +353,28 @@ export function createBots(options) {
       const thief = all.find(function (s) { return s.id === own.carrier; });
       if (thief) return { x: thief.x, z: thief.z };
     }
+    if (!own.carrier && bot.knowsOwn && ctf.upfield(bot.team)) return { x: own.x, z: own.z };
     const theirs = st.flags[enemy];
     if (!theirs.carrier && bot.knowsFlag) return { x: theirs.x, z: theirs.z };
-    if (!bot.patrol || bot.patrolTime <= 0 || Math.hypot(bot.patrol.x - p.x, bot.patrol.z - p.z) < 0.08) {
+    if (bot.patrolWait > 0) return { x: p.x, z: p.z };
+    if (bot.patrol && Math.hypot(bot.patrol.x - p.x, bot.patrol.z - p.z) < 0.08) {
+      // Pause once on arrival so a standing idle can play.
+      if (!bot.patrolPaused) {
+        bot.patrolPaused = true;
+        bot.patrolWait = rand(0.8, 1.6);
+        bot.crouch = false;
+        return { x: p.x, z: p.z };
+      }
+      bot.patrolPaused = false;
+      bot.patrol = null;
+    }
+    if (!bot.patrol || bot.patrolTime <= 0) {
       // A teammate already has their flag: roam the middle looking for trouble.
       const escort = theirs.carrier && ctf.teamOf(theirs.carrier) === bot.team;
       const x = escort ? rand(-0.5, 0.5) : -end * rand(0.8, 1.1);
       bot.patrol = { x: x, z: rand(-0.7, 0.7) };
       bot.patrolTime = rand(5, 9);
+      bot.patrolPaused = false;
     }
     return bot.patrol;
   }
@@ -625,6 +649,7 @@ export function createBots(options) {
     const p = body.position;
     maybeSwap(bot, dt);
     ctf.botTouch(bot.id, p);
+    ctf.botReturn(bot.id, p);
     const carrying = !!ctf.carrying(bot.id);
     if (carrying && !bot.wasCarrying) {
       bot.homeDist = null;
@@ -644,6 +669,7 @@ export function createBots(options) {
 
     const goal = goalOf(bot, all);
     bot.patrolTime -= dt;
+    if (bot.patrolWait > 0) bot.patrolWait -= dt;
     let mx = goal.x - p.x;
     let mz = goal.z - p.z;
     if (!carrying && bot.detourTime > 0) {
@@ -659,42 +685,63 @@ export function createBots(options) {
     let faceYaw = Math.hypot(mx, mz) > 1e-6 ? Math.atan2(-mx, -mz) : bot.yaw;
     let facePitch = 0;
     let aim = null;
-    let run = true;
+    // Ordinary travel is a walk. Running is for carrying the flag or chasing.
+    let run = carrying;
     if (carrying) {
       // Both hands are on the flag: run home, and don't chase or climb.
       const steer = carrySteer(bot, goal, dt);
       mx = steer.mx;
       mz = steer.mz;
       faceYaw = Math.hypot(mx, mz) > 1e-6 ? Math.atan2(-mx, -mz) : bot.yaw;
+      bot.crouch = false;
     } else if (target && bot.visible) {
       aim = aimAt(bot, target, dt);
       // Fighting on foot: face them, strafe, and keep a comfortable distance.
       faceYaw = aim.yaw;
       facePitch = aim.pitch;
       run = false;
+      bot.crouchTime -= dt;
+      if (bot.crouchTime <= 0) {
+        // A short crouch now and then. Most of a fight stays standing.
+        bot.crouch = !bot.crouch && Math.random() < 0.16;
+        bot.crouchTime = bot.crouch ? rand(0.6, 1.1) : rand(2.6, 4.4);
+      }
       bot.strafeTime -= dt;
       if (bot.strafeTime <= 0) {
-        bot.strafe = Math.random() < 0.5 ? -1 : 1;
-        bot.strafeTime = rand(0.5, 1.4);
+        const roll = Math.random();
+        bot.step = roll < 0.34 ? "straight" : roll < 0.67 ? "strafe" : "diag";
+        bot.strafe = -bot.strafe;
+        // A short step back so walk-back and the back diagonals show up in a fight.
+        bot.retreat = Math.random() < 0.38;
+        bot.strafeTime = rand(0.55, 1.3);
       }
       const tx = target.x - p.x;
       const tz = target.z - p.z;
       const d = Math.hypot(tx, tz) || 1;
-      const close = d > bot.gun.keep * 1.3 ? 1 : d < bot.gun.keep * 0.6 ? -1 : 0;
-      mx = (tx / d) * close + (-tz / d) * bot.strafe * 0.8;
-      mz = (tz / d) * close + (tx / d) * bot.strafe * 0.8;
-      if (Math.random() < dt * 0.25) bot.jump = true;
+      const close = d > bot.gun.keep * 1.3 ? 1 : (d < bot.gun.keep || bot.retreat) ? -1 : 0;
+      // Straight steps play walk and walk back. A held strafe is a pure side
+      // step. Mixing the two plays the forward and back diagonals.
+      const along = bot.step === "strafe" ? 0 : close;
+      const side = bot.step === "straight" ? 0 : bot.strafe * 0.8;
+      mx = (tx / d) * along + (-tz / d) * side;
+      mz = (tz / d) * along + (tx / d) * side;
+      if (Math.random() < dt * 0.45) bot.jump = true;
     } else if (target) {
       // Lost sight: head for where they were.
       mx = target.x - p.x;
       mz = target.z - p.z;
       faceYaw = Math.atan2(-mx, -mz);
+      run = true;
+      bot.crouch = false;
+    } else if (!aim && !(bot.patrolWait > 0)) {
+      bot.crouch = false;
     }
     if (!carrying && arrived && !aim) mx = mz = 0;
 
     bot.yaw = turnToward(bot.yaw, faceYaw, TURN * dt);
     bot.pitch += Math.max(-PITCH_TURN * dt, Math.min(PITCH_TURN * dt, facePitch - bot.pitch));
     drive(bot, mx, mz, run);
+    bot.keys.c = bot.crouch && !carrying;
 
     // Stuck on something it can't climb: jump and try another way round.
     bot.stuckTimer -= dt;
@@ -760,7 +807,11 @@ export function createBots(options) {
     bot.rising = false;
     bot.target = null;
     bot.patrol = null;
+    bot.patrolWait = 0;
+    bot.patrolPaused = false;
+    bot.crouch = false;
     bot.knowsFlag = false;
+    bot.knowsOwn = false;
     bot.avoidTime = 0;
     bot.stall = 0;
     bot.homeDist = null;
@@ -831,7 +882,7 @@ export function createBots(options) {
       const team = bot.down ? "" : ctf.carrying(bot.id);
       out.push([bot.id, [
         POSE_ROUND(p.x), POSE_ROUND(p.y), POSE_ROUND(p.z), POSE_ROUND(bot.yaw), POSE_ROUND(bot.pitch),
-        0, bot.down || (bot.stunned && !bot.rising) ? 1 : 0, bot.gun.w, s.running ? 1 : 0, s.grounded || s.climbing ? 0 : 1,
+        s.crouching ? 1 : 0, bot.down || (bot.stunned && !bot.rising) ? 1 : 0, bot.gun.w, s.running ? 1 : 0, s.grounded || s.climbing ? 0 : 1,
         team ? TEAMS[team].code : 0
       ]]);
     });
@@ -884,6 +935,10 @@ export function createBots(options) {
     feet: function (id) {
       const bot = bots.get(id);
       return bot ? bot.body.position : null;
+    },
+    yaw: function (id) {
+      const bot = bots.get(id);
+      return bot ? bot.yaw : 0;
     },
     weapon: function (id) {
       const bot = bots.get(id);

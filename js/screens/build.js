@@ -40,6 +40,7 @@
         '    <button type="button" class="build-back" data-menu-download>Download map</button>' +
         '    <p class="build-menu-status" data-menu-status hidden>Saved</p>' +
         '    <div data-music></div>' +
+        '    <div data-sfx></div>' +
         "  </div>" +
         "</div>" +
         '<p class="build-error" data-build-error hidden>The 3D sandbox could not start in this browser.</p>';
@@ -117,12 +118,14 @@
       root.querySelector("[data-menu-download]").addEventListener("click", onDownload);
       document.addEventListener("keydown", onKey);
       var unbindMusic = Sandbox.bindMusic(root);
+      var unbindSfx = Sandbox.bindSfx(root);
       root._cleanup = function () {
         document.removeEventListener("keydown", onKey);
         unbindMusic();
+        unbindSfx();
       };
 
-      import("../build/app.js?v=pk23").then(function (mod) {
+      import("../build/app.js?v=pk62").then(function (mod) {
         if (id !== loadId) return;
         root._build = mod.startBuild(root);
         if (menu && !menu.hidden) root._build.setPaused(true);

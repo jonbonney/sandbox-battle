@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { npcParts, createWornHat } from "../build/npc.js?v=look61";
 import { cleanLook } from "../look.js?v=look8";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk23";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
 import { createViewModels } from "./viewmodels.js?v=arsenal19";
-import { createFlagModel } from "./flag.js?v=pk20";
-import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag19";
+import { createFlagModel } from "./flag.js?v=pk42";
+import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag44";
 
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
@@ -22,7 +22,9 @@ const SHOULDER_Y = 55;
 const SHOULDER_X = 17;
 const NECK_Y = 60;
 // Where the right hand holds an item, from the shoulder.
-const HAND = new THREE.Vector3(4, -20, 2);
+// The explorer faces +z, so its right is -x; the battle figure is turned to face -z
+// and keeps that local right. Match the character preview's right-hand hold.
+const HAND = new THREE.Vector3(-4, -20, 2);
 const ITEM_SCALE = 90;
 // Weapon slots, in the order the arsenal uses.
 const ITEMS = ["mg", "shotgun", "rocket", "ray", "bat", "medkit", "frag", "smoke"];
@@ -64,16 +66,18 @@ function limbOf(part) {
   const x = part[1];
   const y = part[2];
   if (y >= 62) return "head";
-  if (Math.abs(x) >= 15 && y > 26 && y < 60) return x < 0 ? "armL" : "armR";
+  if (Math.abs(x) >= 15 && y > 26 && y < 60) return x < 0 ? "armR" : "armL";
   if (y <= 26 && x !== 0) return x < 0 ? "legL" : "legR";
+  if (y > 26 && y < 38 && Math.abs(x) < 12) return "pelvis";
   return "torso";
 }
 
 const PIVOTS = {
   torso: new THREE.Vector3(0, HIP_Y, 0),
+  pelvis: new THREE.Vector3(0, HIP_Y, 0),
   head: new THREE.Vector3(0, NECK_Y, 0),
-  armL: new THREE.Vector3(-SHOULDER_X, SHOULDER_Y, 0),
-  armR: new THREE.Vector3(SHOULDER_X, SHOULDER_Y, 0),
+  armL: new THREE.Vector3(SHOULDER_X, SHOULDER_Y, 0),
+  armR: new THREE.Vector3(-SHOULDER_X, SHOULDER_Y, 0),
   legL: new THREE.Vector3(-HIP_X, HIP_Y, 0),
   legR: new THREE.Vector3(HIP_X, HIP_Y, 0)
 };
@@ -81,6 +85,7 @@ const PIVOTS = {
 export function createRemotePlayers(options) {
   const scene = options.scene;
   const terrain = options.terrain || null;
+  const lookTargets = options.targets || [];
   let corpseId = null;
   const knocks = new Map();
   const geometry = new THREE.SphereGeometry(1, 16, 12);
@@ -110,8 +115,8 @@ export function createRemotePlayers(options) {
   const down = new THREE.Vector3(0, -1, 0);
   const shoulderR = PIVOTS.armR.clone().sub(PIVOTS.torso);
   const shoulderL = PIVOTS.armL.clone().sub(PIVOTS.torso);
-  const aimR = new THREE.Vector3(5, 10, 14).sub(shoulderR).normalize();
-  const aimL = new THREE.Vector3(-4, 30, 16).sub(shoulderL).normalize();
+  const aimR = new THREE.Vector3(-5, 10, 14).sub(shoulderR).normalize();
+  const aimL = new THREE.Vector3(4, 30, 16).sub(shoulderL).normalize();
   const holdR = new THREE.Quaternion().setFromUnitVectors(down, aimR);
   const holdL = new THREE.Quaternion().setFromUnitVectors(down, aimL);
   const handR = shoulderR.clone().addScaledVector(aimR, reach);
@@ -125,6 +130,26 @@ export function createRemotePlayers(options) {
   // Gripped a fifth of the way up, so the foot clears the ground.
   const poleFoot = handR.clone().addScaledVector(poleDir, -carriedFlag.height * 0.2 / UNIT);
   const spot = new THREE.Vector3();
+  // Look ray, then barrel-to-hit alignment for the third-person gun pose.
+  const LOOK_FAR = 14;
+  const LOOK_NEAR = 0.04;
+  const LOOK_STEP = 0.01;
+  const EYE = PIECE_SIZE.figureHeight * 0.86;
+  const CROUCH_EYE = EYE * 0.55;
+  const lookRay = new THREE.Raycaster();
+  const lookOrigin = new THREE.Vector3();
+  const lookDir = new THREE.Vector3();
+  const lookPoint = new THREE.Vector3();
+  const barrelAt = new THREE.Vector3();
+  const barrelDir = new THREE.Vector3();
+  const torsoQuat = new THREE.Quaternion();
+  const torsoInv = new THREE.Quaternion();
+  const axisX = new THREE.Vector3();
+  const axisY = new THREE.Vector3();
+  const axisZ = new THREE.Vector3();
+  const upLocal = new THREE.Vector3();
+  const aimBasis = new THREE.Matrix4();
+  const supportTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.32, 0.12, -0.55));
 
   function nameTag(text, color) {
     const canvas = document.createElement("canvas");
@@ -199,6 +224,8 @@ export function createRemotePlayers(options) {
     figure.add(hips);
     const torso = new THREE.Group();
     torso.add(limbMesh("torso", parts));
+    const pelvis = limbMesh("pelvis", parts);
+    torso.add(pelvis);
     hips.add(torso);
     const head = joint(torso, "head", parts, PIVOTS.torso);
     const hat = info.look ? createWornHat(cleanLook(info.look)) : null;
@@ -210,6 +237,8 @@ export function createRemotePlayers(options) {
     const armR = joint(torso, "armR", parts, PIVOTS.torso);
     const legL = joint(hips, "legL", parts, PIVOTS.torso);
     const legR = joint(hips, "legR", parts, PIVOTS.torso);
+    legL.rotation.order = "YXZ";
+    legR.rotation.order = "YXZ";
 
     const items = ITEMS.map(function (key) {
       const holder = new THREE.Group();
@@ -258,10 +287,11 @@ export function createRemotePlayers(options) {
     group.visible = false;
     scene.add(group);
     const avatar = {
-      id: id, group: group, body: body, hips: hips, torso: torso, head: head,
+      id: id, group: group, body: body, hips: hips, torso: torso, pelvis: pelvis, head: head,
       armL: armL, armR: armR, legL: legL, legR: legR, items: items, flags: flagHolders, hitbox: hitbox, tag: tag, flash: flash, hat: hat,
-      samples: [], crouch: 0, down: 0, run: 0, air: 0, speed: 0, stride: 0,
+      samples: [], crouch: 0, down: 0, run: 0, air: 0, speed: 0, fwd: 0, side: 0, stride: 0,
       weapon: 0, flashTime: 0, kick: 0, swing: -1,
+      aimReady: false, aimArm: new THREE.Quaternion(), aimDue: false,
       last: null, name: info.name, color: info.color, look: JSON.stringify(info.look || null),
       ragdoll: null, knock: knocks.get(id) || null, warpAt: 0
     };
@@ -348,7 +378,7 @@ export function createRemotePlayers(options) {
     const avatar = avatars.get(id);
     if (!avatar || !avatar.samples.length) return null;
     const p = avatar.samples[avatar.samples.length - 1].pose;
-    return { id: id, x: p[0], y: p[1], z: p[2], weapon: p[7] };
+    return { id: id, x: p[0], y: p[1], z: p[2], yaw: p[3], pitch: p[4], crouch: !!p[5], weapon: p[7] };
   }
 
   // [x, y, z, yaw, pitch, crouch, down, weapon, running, airborne, flag carried, knock x, knock y, knock z]
@@ -378,35 +408,203 @@ export function createRemotePlayers(options) {
     return current + (target - current) * Math.min(1, dt * rate);
   }
 
-  // Limbs for this frame: a walk or run cycle scaled by ground speed, the head
-  // and right arm following where they look, and a crouch that drops the hips.
+  function lookShown(object) {
+    for (let node = object; node; node = node.parent) {
+      if (!node.visible) return false;
+    }
+    return true;
+  }
+
+  // World hit along the look ray, or a far point on that ray if nothing is hit.
+  function lookHit(origin, direction, far, out) {
+    let dist = far;
+    if (lookTargets.length) {
+      lookRay.set(origin, direction);
+      lookRay.far = far;
+      const hits = lookRay.intersectObjects(lookTargets, true);
+      for (let i = 0; i < hits.length; i++) {
+        if (hits[i].distance < LOOK_NEAR) continue;
+        if (lookShown(hits[i].object)) {
+          dist = hits[i].distance;
+          break;
+        }
+      }
+    }
+    if (terrain) {
+      for (let s = LOOK_NEAR; s < dist; s += LOOK_STEP) {
+        const y = origin.y + direction.y * s;
+        if (y < 0 || terrain.heightAt(origin.x + direction.x * s, origin.z + direction.z * s, y) > y) {
+          dist = s;
+          break;
+        }
+      }
+    }
+    return out.copy(origin).addScaledVector(direction, dist);
+  }
+
+  // Point the arm so its -Y (the barrel) follows `barrelLocal` in torso space,
+  // with the gun's top kept toward world up.
+  function armAlong(arm, barrelLocal) {
+    axisY.copy(barrelLocal).negate();
+    if (axisY.lengthSq() < 1e-10) axisY.set(0, 0, -1);
+    axisY.normalize();
+    upLocal.set(0, 1, 0).applyQuaternion(torsoInv);
+    axisZ.copy(upLocal).addScaledVector(axisY, -upLocal.dot(axisY));
+    if (axisZ.lengthSq() < 1e-8) axisZ.set(0, 0, 1);
+    axisZ.addScaledVector(axisY, -axisZ.dot(axisY)).normalize();
+    axisX.crossVectors(axisY, axisZ).normalize();
+    axisZ.crossVectors(axisX, axisY).normalize();
+    aimBasis.makeBasis(axisX, axisY, axisZ);
+    arm.quaternion.setFromRotationMatrix(aimBasis);
+  }
+
+  function solveGun(avatar, pitch, weapon) {
+    const eyeH = EYE + (CROUCH_EYE - EYE) * avatar.crouch;
+    const yaw = avatar.body.rotation.y;
+    const cp = Math.cos(pitch);
+    lookOrigin.set(avatar.group.position.x, avatar.group.position.y + eyeH, avatar.group.position.z);
+    lookDir.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+    lookHit(lookOrigin, lookDir, LOOK_FAR, lookPoint);
+
+    avatar.armR.rotation.set(-Math.PI / 2, 0, 0);
+    for (let i = 0; i < 5; i++) {
+      avatar.group.updateMatrixWorld(true);
+      muzzleOf(avatar, barrelAt, weapon);
+      // Keep the look point in front of the muzzle so a nearby hit still
+      // gives a forward barrel line back from that point.
+      const ahead = spot.copy(barrelAt).sub(lookOrigin).dot(lookDir);
+      const minDist = Math.max(LOOK_NEAR, ahead + 0.035);
+      if (lookOrigin.distanceTo(lookPoint) < minDist || spot.copy(lookPoint).sub(barrelAt).dot(lookDir) < 0.02) {
+        lookPoint.copy(lookOrigin).addScaledVector(lookDir, minDist);
+      }
+      barrelDir.copy(lookPoint).sub(barrelAt);
+      if (barrelDir.lengthSq() < 1e-10 || barrelDir.dot(lookDir) <= 0) barrelDir.copy(lookDir);
+      else barrelDir.normalize();
+      avatar.torso.getWorldQuaternion(torsoQuat);
+      torsoInv.copy(torsoQuat).invert();
+      barrelDir.applyQuaternion(torsoInv);
+      armAlong(avatar.armR, barrelDir);
+    }
+    avatar.group.updateMatrixWorld(true);
+    muzzleOf(avatar, barrelAt, weapon);
+    barrelDir.copy(lookPoint).sub(barrelAt);
+    if (barrelDir.lengthSq() > 1e-10 && barrelDir.dot(lookDir) > 0) {
+      barrelDir.normalize();
+      avatar.torso.getWorldQuaternion(torsoQuat);
+      torsoInv.copy(torsoQuat).invert();
+      barrelDir.applyQuaternion(torsoInv);
+      armAlong(avatar.armR, barrelDir);
+    }
+    avatar.aimArm.copy(avatar.armR.quaternion);
+    avatar.aimReady = true;
+    avatar.aimDue = false;
+  }
+
+  function aimGun(avatar, pitch, weapon, kick, dip) {
+    // Solve the look ray and barrel line on the first gun hold, then only
+    // when that soldier fires. Between shots the last arm angle stays put.
+    if (!avatar.aimReady || avatar.aimDue) solveGun(avatar, pitch, weapon);
+    else avatar.armR.quaternion.copy(avatar.aimArm);
+    if (kick || dip) avatar.armR.rotateX(-kick + dip);
+    avatar.armL.quaternion.copy(avatar.armR.quaternion).multiply(supportTurn);
+    if (kick || dip) avatar.armL.rotateX((-kick + dip) * 0.4);
+  }
+
+  // Limbs for this frame: a walk or run cycle aimed along the way they are
+  // moving, the head following where they look, the gun arm holding its last
+  // shot pose, and a crouch that drops the hips.
   function animate(avatar, pitch, weapon, carrying, dt, reloading) {
     const air = avatar.air;
     const ground = 1 - air;
+    const pace = Math.hypot(avatar.fwd, avatar.side);
     const moving = avatar.speed > MOVING ? Math.min(1.6, avatar.speed / WALK_SPEED) : 0;
-    if (air < 0.5) avatar.stride += avatar.speed * dt * (avatar.run > 0.5 ? 70 : 90) / (1 + avatar.crouch * 0.5);
-    const swing = Math.sin(avatar.stride) * Math.min(1, moving) * (0.55 + avatar.run * 0.35) * (1 - avatar.crouch * 0.4) * ground;
+    const travel = pace > MOVING ? pace : avatar.speed;
+    // Split the step into forward, backward, and sideways, then blend them.
+    const dir = pace > MOVING ? 1 / pace : 0;
+    const ahead = avatar.fwd * dir;
+    const across = avatar.side * dir;
+    let fwdW = Math.max(0, ahead);
+    let backW = Math.max(0, -ahead);
+    let sideW = Math.abs(across);
+    const blend = fwdW + backW + sideW;
+    if (blend > 0) {
+      fwdW /= blend;
+      backW /= blend;
+      sideW /= blend;
+    } else {
+      fwdW = 1;
+    }
+    // Sideways steps are short, so the strafe cycle turns over faster and the
+    // feet stay closer to the ground they cover.
+    if (air < 0.5) avatar.stride += travel * dt * ((avatar.run > 0.5 ? 70 : 90) + sideW * 110) / (1 + avatar.crouch * 0.5);
+    // Positive side is the soldier's right. The figure is turned to face that way,
+    // so its own right is local -x.
+    const sideSign = across < 0 ? -1 : 1;
+    const amp = Math.min(1, moving) * (0.55 + avatar.run * 0.35) * (1 - avatar.crouch * 0.4) * ground;
+    const swing = Math.sin(avatar.stride) * amp;
     const crouch = avatar.crouch;
-    const bob = moving ? Math.abs(Math.cos(avatar.stride)) * (1.2 + avatar.run * 1.5) * ground : 0;
+    // Sideways and backward stay walks, even if a forward sprint is still easing out.
+    const gait = avatar.run * fwdW;
+    // A pure strafe crosses the feet. A diagonal keeps the older parallel stride.
+    const along = fwdW + backW;
+    const diagonal = Math.min(1, 2 * Math.min(along, sideW));
+    const pureSide = sideW * (1 - diagonal);
+    const parallel = 1 - pureSide;
+    const bob = pureSide > 0.5 ? 0 : (moving ? Math.abs(Math.cos(avatar.stride)) * (1.2 + gait * 1.5) * ground : 0);
 
+    // Strafe holds the hips at 45 degrees. A diagonal turns them toward the
+    // step. The chest stays facing forward so the gun keeps its aim.
+    const parallelTurn = -sideSign * sideW * 1.45 * ground * (1 - crouch * 0.45);
+    const hipTurn = pureSide > 0.5 ? -sideSign * (Math.PI / 4) * ground : parallelTurn;
+    avatar.hips.rotation.y = hipTurn;
     avatar.hips.position.y = HIP_Y - crouch * 11 + bob;
-    avatar.torso.rotation.x = crouch * 0.35 + avatar.run * 0.25 * ground + air * 0.12;
+    avatar.hips.position.x = 0;
+    // A forward run leans in. A backpedal and a strafe stay upright, like a walk.
+    avatar.torso.rotation.x = crouch * 0.35 + gait * 0.25 * ground - backW * 0.04 * ground + air * 0.12;
+    avatar.torso.rotation.z = 0;
+    avatar.torso.rotation.y = -hipTurn;
+    // The pelvis turns with the hips. The chest stays square so the gun keeps its aim.
+    avatar.pelvis.rotation.y = hipTurn;
     // Crouched: a squat, legs shortened (they have no knees) and splayed a little.
     // Airborne: legs tucked, one forward and one back, held still.
     const squat = 1 - crouch * 0.4 - air * 0.15;
     avatar.legL.scale.y = avatar.legR.scale.y = squat;
-    avatar.legL.rotation.x = swing - crouch * 0.25 - air * 0.55;
-    avatar.legR.rotation.x = -swing - crouch * 0.25 + air * 0.3;
-    avatar.legL.rotation.z = crouch * -0.3 - air * 0.08;
-    avatar.legR.rotation.z = crouch * 0.3 + air * 0.08;
+    const walkAmp = Math.min(1, moving) * (0.55 + sideW * 0.18) * (1 - avatar.crouch * 0.4) * ground;
+    const walkSwing = Math.sin(avatar.stride) * walkAmp;
+    // Back diagonals step a little farther than a straight backpedal. The back
+    // and side terms otherwise cancel, which kept the stride short.
+    const backDiag = backW > 0.2 && sideW > 0.2;
+    const backGain = 0.9;
+    // With the hips turned, a normal forward stride carries the soldier on a diagonal.
+    const parallelL = backDiag ? -walkSwing * 1.08 : fwdW * swing - backW * walkSwing * backGain + sideW * walkSwing * parallel;
+    const parallelR = backDiag ? walkSwing * 1.08 : -fwdW * swing + backW * walkSwing * backGain - sideW * walkSwing * parallel;
+    const sideAmp = Math.min(1, moving) * ground * pureSide;
+    // Pendulum from the hip: out from standing, back through standing, then cross, then out again.
+    const phase = Math.sin(avatar.stride);
+    const outward = Math.max(0, phase) * 0.42 * sideAmp;
+    const crossed = Math.max(0, -phase) * 0.92 * sideAmp;
+    const face = pureSide > 0.5 ? -hipTurn : 0;
+    avatar.legL.position.set(-HIP_X, 0, 0);
+    avatar.legR.position.set(HIP_X, 0, 0);
+    avatar.legL.rotation.set(
+      parallelL * parallel - crouch * 0.25 - air * 0.55 - crossed * 0.22,
+      face,
+      crouch * -0.3 - air * 0.08 - outward + crossed
+    );
+    avatar.legR.rotation.set(
+      parallelR * parallel - crouch * 0.25 + air * 0.3 + crossed * 0.18,
+      face,
+      crouch * 0.3 + air * 0.08 + outward - crossed
+    );
 
     // Looking up and down: the head turns, minus any forward lean of the torso.
     const look = Math.max(-0.9, Math.min(0.9, pitch));
     avatar.head.rotation.x = -look * 0.8 - avatar.torso.rotation.x * 0.6;
+    avatar.head.rotation.y = 0;
+    avatar.head.rotation.z = 0;
 
     const melee = ITEMS[weapon] === "bat";
     const kit = ITEMS[weapon] === "medkit" || ITEMS[weapon] === "frag" || ITEMS[weapon] === "smoke";
-    const aim = -look - avatar.torso.rotation.x;
     if (avatar.swing >= 0) avatar.swing += dt;
     if (avatar.swing >= SWING_TIME || !melee) avatar.swing = -1;
     avatar.kick = Math.max(0, avatar.kick - dt * 5);
@@ -418,19 +616,18 @@ export function createRemotePlayers(options) {
     } else if (melee && avatar.swing >= 0) {
       // Mid-swing: both hands on the bat, chopping down in front.
       const arm = swingPose(avatar.swing / SWING_TIME);
-      avatar.armR.rotation.set(arm[0], 0, arm[1]);
-      avatar.armL.rotation.set(arm[0] + 0.2, 0, 0.5);
+      avatar.armR.rotation.set(arm[0], 0, -arm[1]);
+      avatar.armL.rotation.set(arm[0] + 0.2, 0, -0.5);
     } else if (melee || kit) {
       // Bat up on the shoulder, or the medkit held out in one hand.
-      avatar.armR.rotation.set((kit ? -1.15 : -0.9) + swing * 0.15, 0, 0.15);
-      avatar.armL.rotation.set(swing * 0.8 - air * 0.6, 0, -0.1 - air * 0.5);
+      avatar.armR.rotation.set((kit ? -1.15 : -0.9) + swing * 0.15, 0, -0.15);
+      avatar.armL.rotation.set(swing * 0.8 - air * 0.6, 0, 0.1 + air * 0.5);
     } else {
-      // Gun held out front along the line of sight, steadied by the left hand,
-      // kicking up a little with each shot.
+      // Ray from the eyes to the look point, then swing the right arm so the
+      // barrel lies along the line from that point back to the muzzle.
       const kick = avatar.kick * (ITEMS[weapon] === "mg" ? 0.15 : 0.4);
       const dip = reloading ? 0.55 : 0;
-      avatar.armR.rotation.set(-Math.PI / 2 + aim + swing * 0.05 - kick + dip, 0, 0);
-      avatar.armL.rotation.set(-1.25 + aim * 0.8 + swing * 0.05 - kick + dip * 0.4, 0, 0.55);
+      aimGun(avatar, pitch, weapon, kick, dip);
     }
     avatar.weapon = weapon;
     avatar.flags.forEach(function (holder, i) { holder.visible = carrying === i + 1; });
@@ -460,6 +657,8 @@ export function createRemotePlayers(options) {
         avatar.warpAt = 0;
         avatar.last = null;
         avatar.speed = 0;
+        avatar.fwd = 0;
+        avatar.side = 0;
         if (avatar.ragdoll) stopRagdoll(avatar);
         avatar.standHold = null;
       }
@@ -478,9 +677,22 @@ export function createRemotePlayers(options) {
       const x = p[0] + (q[0] - p[0]) * t;
       const y = p[1] + (q[1] - p[1]) * t;
       const z = p[2] + (q[2] - p[2]) * t;
+      const face = lerpAngle(p[3], q[3], t);
       if (avatar.last && dt > 0) {
-        const moved = Math.hypot(x - avatar.last.x, z - avatar.last.z) / dt;
+        const dx = x - avatar.last.x;
+        const dz = z - avatar.last.z;
+        const moved = Math.hypot(dx, dz) / dt;
         avatar.speed = ease(avatar.speed, Math.min(moved, 0.6), 10, dt);
+        // Facing is -z at yaw 0, and the soldier's right is +x.
+        const fx = -Math.sin(face);
+        const fz = -Math.cos(face);
+        const rx = Math.cos(face);
+        const rz = -Math.sin(face);
+        avatar.fwd = ease(avatar.fwd, Math.max(-0.6, Math.min(0.6, (dx * fx + dz * fz) / dt)), 10, dt);
+        avatar.side = ease(avatar.side, Math.max(-0.6, Math.min(0.6, (dx * rx + dz * rz) / dt)), 10, dt);
+      } else {
+        avatar.fwd = ease(avatar.fwd, 0, 10, dt);
+        avatar.side = ease(avatar.side, 0, 10, dt);
       }
       avatar.last = { x: x, z: z };
       const latestPose = s[s.length - 1].pose;
@@ -506,7 +718,7 @@ export function createRemotePlayers(options) {
       const hold = standing || avatar.standHold;
       if (hold) avatar.group.position.set(hold.x, hold.y, hold.z);
       else avatar.group.position.set(x, y, z);
-      avatar.body.rotation.y = hold ? hold.yaw : lerpAngle(p[3], q[3], t);
+      avatar.body.rotation.y = hold ? hold.yaw : face;
       avatar.crouch = ease(avatar.crouch, q[5] ? 1 : 0, 12, dt);
       avatar.run = ease(avatar.run, q[8] && !q[5] ? 1 : 0, 8, dt);
       avatar.down = ease(avatar.down, q[6] || downAgain ? 1 : 0, 8, dt);
@@ -514,6 +726,7 @@ export function createRemotePlayers(options) {
       if (q[6] || (downAgain && avatar.ragdoll)) {
         if (!avatar.ragdoll) {
           animate(avatar, p[4] + (q[4] - p[4]) * t, Number.isInteger(q[7]) ? q[7] : 0, 0, dt, !!q[15]);
+          avatar.pelvis.rotation.y = 0;
           const knock = avatar.knock || knocks.get(avatar.id);
           const knockPose = downAgain ? latestPose : q;
           const fromPose = Number.isFinite(knockPose[11]) && Number.isFinite(knockPose[12]) && Number.isFinite(knockPose[13]);
@@ -525,7 +738,8 @@ export function createRemotePlayers(options) {
         }
         if (avatar.ragdoll && !avatar.ragdoll.stand) stepRagdoll(avatar.ragdoll, dt);
         const pelvis = avatar.ragdoll.pts.pelvis;
-        avatar.tag.position.set(pelvis.x - x, pelvis.y - y + 0.02, pelvis.z - z);
+        // The body parts leave the group while ragdolling, so pin the tag to the pelvis in group space.
+        avatar.tag.position.set(pelvis.x - avatar.group.position.x, pelvis.y - avatar.group.position.y + 0.02, pelvis.z - avatar.group.position.z);
       } else {
         const pitch = p[4] + (q[4] - p[4]) * t;
         const weapon = Number.isInteger(q[7]) ? q[7] : 0;
@@ -571,7 +785,8 @@ export function createRemotePlayers(options) {
           animate(avatar, pitch, weapon, carrying, dt, !!q[15]);
           avatar.body.rotation.x = 0;
           avatar.body.position.y = 0;
-          avatar.tag.position.y = TAG_HEIGHT * (1 - avatar.crouch * 0.25);
+          // Ragdolling parks the tag over the fallen body. Put it back over the head.
+          avatar.tag.position.set(0, TAG_HEIGHT * (1 - avatar.crouch * 0.25), 0);
         }
       }
       avatar.flash.visible = avatar.flashTime > 0;
@@ -583,8 +798,10 @@ export function createRemotePlayers(options) {
   // their shot starts from (null if they aren't in view yet).
   function fired(id, shot) {
     const avatar = avatars.get(id);
-    if (!avatar || !avatar.group.visible || !shot) return null;
+    if (!avatar || !shot) return null;
     const key = ITEMS[shot.w];
+    if (key === "mg" || key === "shotgun" || key === "rocket" || key === "ray") avatar.aimDue = true;
+    if (!avatar.group.visible) return null;
     if (key === "bat") {
       avatar.swing = 0;
     } else if (key && key !== "medkit") {
@@ -670,12 +887,15 @@ export function createRemotePlayers(options) {
           x: pelvis.x,
           y: pelvis.y - PIECE_SIZE.figureHeight / 2,
           z: pelvis.z,
+          yaw: p[3],
+          pitch: p[4],
+          crouch: !!p[5],
           prone: true
         });
         return;
       }
       if (p[6]) return;
-      out.push({ id: avatar.id, x: p[0], y: p[1], z: p[2] });
+      out.push({ id: avatar.id, x: p[0], y: p[1], z: p[2], yaw: p[3], pitch: p[4], crouch: !!p[5] });
     });
     return out;
   }
