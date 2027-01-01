@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=pk60";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk101";
 
-// Packed sand pieces become voxel grids the first time a blast or shot reaches them.
+// Packed sand pieces become voxel grids at the start of the round.
 // Holes are subtracted from the grid and the mesh is rebuilt from it, so the
 // geometry, shadows, bullet hits and footing all follow the real shape.
 const VOXEL = 0.0035;
@@ -13,23 +13,26 @@ const FOOT_LOW = P.towerHeight - 0.002;
 const FOOT_HIGH = FOOT_LOW + P.footHeight;
 const FOOT_IN = P.footOuter - P.footDepth;
 
-// A cone frustum standing on y = 0: distance from (radius r, height y).
-function frustum(r, y, bottom, top, height) {
+// A cone frustum standing on y = 0, with a skirt down to -drop.
+function frustum(r, y, bottom, top, height, drop) {
+  const skirt = drop || 0;
   const slope = (bottom - top) / height;
-  const side = (r - (bottom - slope * y)) / Math.sqrt(1 + slope * slope);
-  return Math.max(side, -y, y - height);
+  const yy = Math.max(-skirt, Math.min(height, y));
+  const side = (r - (bottom - slope * yy)) / Math.sqrt(1 + slope * slope);
+  return Math.max(side, -skirt - y, y - height);
 }
 
 // Signed distance (negative inside) for each packed piece in its own frame,
 // matching the meshes the bucket stamps.
 const SHAPES = {
   tower: {
-    halfX: P.towerRadius,
-    halfZ: P.towerRadius,
+    halfX: P.towerRadius + (P.towerRadius - P.towerTop) * (P.baseDrop / P.towerHeight),
+    halfZ: P.towerRadius + (P.towerRadius - P.towerTop) * (P.baseDrop / P.towerHeight),
     height: FOOT_HIGH,
+    drop: P.baseDrop,
     distance: function (x, y, z) {
       const r = Math.hypot(x, z);
-      const body = frustum(r, y, P.towerRadius, P.towerTop, P.towerHeight);
+      const body = frustum(r, y, P.towerRadius, P.towerTop, P.towerHeight, P.baseDrop);
       const angle = Math.atan2(-z, x);
       const offset = angle - Math.round(angle / FOOT_STEP) * FOOT_STEP;
       const foot = Math.max(FOOT_IN - r, r - P.footOuter, (Math.abs(offset) - P.footArc / 2) * r, FOOT_LOW - y, y - FOOT_HIGH);
@@ -37,11 +40,12 @@ const SHAPES = {
     }
   },
   wall: {
-    halfX: P.wallRadius,
-    halfZ: P.wallRadius,
+    halfX: P.wallRadius + (P.wallRadius - P.wallTop) * (P.baseDrop / P.wallHeight),
+    halfZ: P.wallRadius + (P.wallRadius - P.wallTop) * (P.baseDrop / P.wallHeight),
     height: P.wallHeight,
+    drop: P.baseDrop,
     distance: function (x, y, z) {
-      return frustum(Math.hypot(x, z), y, P.wallRadius, P.wallTop, P.wallHeight);
+      return frustum(Math.hypot(x, z), y, P.wallRadius, P.wallTop, P.wallHeight, P.baseDrop);
     }
   },
   ramp: {
@@ -60,12 +64,12 @@ export const CARVABLE = { tower: true, wall: true, ramp: true };
 
 function createGrid(shape) {
   const nx = Math.ceil((shape.halfX * 2) / VOXEL) + PAD * 2 + 1;
-  const ny = Math.ceil(shape.height / VOXEL) + PAD * 2 + 1;
+  const ny = Math.ceil((shape.height + (shape.drop || 0)) / VOXEL) + PAD * 2 + 1;
   const nz = Math.ceil((shape.halfZ * 2) / VOXEL) + PAD * 2 + 1;
   const grid = {
     nx: nx, ny: ny, nz: nz,
     x0: -shape.halfX - PAD * VOXEL,
-    y0: -PAD * VOXEL,
+    y0: -(shape.drop || 0) - PAD * VOXEL,
     z0: -shape.halfZ - PAD * VOXEL,
     data: new Float32Array(nx * ny * nz)
   };
@@ -386,12 +390,13 @@ export function createCarver(options) {
     const grid = createGrid(SHAPES[record.type]);
     const material = object.children[0] && object.children[0].material;
     // The originals share geometry with every other piece, so they are only removed.
-    object.children.slice().forEach(function (child) { object.remove(child); });
+    const originals = object.children.slice();
+    originals.forEach(function (child) { object.remove(child); });
     const mesh = new THREE.Mesh(meshGrid(grid), material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     object.add(mesh);
-    const state = { grid: grid, mesh: mesh };
+    const state = { grid: grid, mesh: mesh, originals: originals };
     states.set(object, state);
     terrain.useGrid(record, {
       baseY: object.position.y,
@@ -399,6 +404,19 @@ export function createCarver(options) {
       solid: function (lx, lz, y0, y1) { return solidBetween(grid, lx, lz, y0, y1); }
     });
     return state;
+  }
+
+  // Rebuilds every packed piece from its voxel grid so the first hit only
+  // cuts a hole instead of swapping the whole mesh.
+  function bake() {
+    group.children.forEach(function (object) {
+      const record = object.userData.record;
+      if (!record || !CARVABLE[record.type] || states.has(object)) return;
+      const state = convert(object);
+      if (!dropLoose(state.grid)) return;
+      state.mesh.geometry.dispose();
+      state.mesh.geometry = meshGrid(state.grid);
+    });
   }
 
   // Blows a sphere out of every packed piece it reaches. Returns whether any sand was removed.
@@ -446,5 +464,20 @@ export function createCarver(options) {
     states.clear();
   }
 
-  return { carve: carve, flush: flush, dispose: dispose };
+  // Put every carved piece back to the stamped mesh, then bake again so the
+  // second half starts on the same voxel shape as the first.
+  function reset() {
+    dirty.clear();
+    states.forEach(function (state, object) {
+      object.remove(state.mesh);
+      state.mesh.geometry.dispose();
+      state.originals.forEach(function (child) { object.add(child); });
+      const record = object.userData.record;
+      if (record && terrain.clearGrid) terrain.clearGrid(record);
+    });
+    states.clear();
+    bake();
+  }
+
+  return { bake: bake, carve: carve, flush: flush, reset: reset, dispose: dispose };
 }

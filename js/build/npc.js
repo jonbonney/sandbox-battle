@@ -22,7 +22,6 @@ export function npcParts(look) {
   const shoes = look.shoes || cap;
   const navy = look.pants || "#254567";
   const eyes = "#542f28";
-  const wornHat = look.hat === "bucket" || look.hat === "cowboy" || look.hat === "alien" || look.hat === "crown";
   const parts = [
     // Color, center, radii, optional tilt.
     [look.pack || "#efa32b", 0, 44, -12, 15, 17, 8],
@@ -38,13 +37,6 @@ export function npcParts(look) {
       [hair, 0, 87.6, 1.2, 19.2, 8.4, 15.2],
       [hair, -13.8, 81.5, -0.6, 8.6, 9.2, 12.4],
       [hair, 13.8, 81.5, -0.6, 8.6, 9.2, 12.4]
-    );
-  }
-  if (!wornHat) {
-    parts.push(
-      [cap, 0, 85, -1, 23, 14, 21],
-      [cap, 0, 86, 16, 22, 2.5, 14],
-      ["#ffbb44", 0, 98, -1, 3, 2, 3]
     );
   }
   parts.push([eyes, 0, 68, 18.8, 2.5, 1, 1]);
@@ -63,8 +55,165 @@ export function npcParts(look) {
   return parts;
 }
 
+// A baseball cap: closed crown, bill, and button, in the same 100-unit figure space as npcParts.
+// The crown's underside sits on the bill so the cap never hangs below the brim.
+function capCrownGeometry() {
+  const segs = 36;
+  const rows = 12;
+  const rimY = 84.3;
+  const height = 14.5;
+  const rx = 21.4;
+  const rz = 21;
+  const cz = -1;
+  const positions = [];
+  const indices = [];
+  const stride = segs + 1;
+
+  function point(row, seg) {
+    const t = row / rows;
+    const a = (seg / segs) * Math.PI * 2;
+    const dome = Math.cos(t * Math.PI * 0.5);
+    const lift = Math.sin(t * Math.PI * 0.5);
+    const scale = 0.16 + 0.84 * Math.pow(dome, 0.68);
+    return [Math.sin(a) * rx * scale, rimY + height * lift, cz + Math.cos(a) * rz * scale];
+  }
+
+  for (let row = 0; row <= rows; row++) {
+    for (let seg = 0; seg <= segs; seg++) {
+      const p = point(row, seg === segs ? 0 : seg);
+      positions.push(p[0], p[1], p[2]);
+    }
+  }
+  for (let row = 0; row < rows; row++) {
+    for (let seg = 0; seg < segs; seg++) {
+      const a = row * stride + seg;
+      const b = a + stride;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+
+  const topCenter = positions.length / 3;
+  positions.push(0, rimY + height, cz);
+  const topRing = rows * stride;
+  for (let seg = 0; seg < segs; seg++) {
+    indices.push(topCenter, topRing + seg, topRing + seg + 1);
+  }
+
+  const botCenter = positions.length / 3;
+  positions.push(0, rimY, cz);
+  for (let seg = 0; seg < segs; seg++) {
+    indices.push(botCenter, seg + 1, seg);
+  }
+
+  return cowboyGeometry(positions, indices);
+}
+
+// Rounded top from the old ellipsoid bill, with a flat underside.
+function capBillGeometry() {
+  const segs = 32;
+  const rings = 8;
+  const rx = 20.5;
+  const ry = 2.5;
+  const rz = 14;
+  const cy = 86;
+  const cz = 16;
+  const botY = cy - ry;
+  const positions = [];
+  const indices = [];
+  const stride = segs + 1;
+
+  function topPoint(ring, seg) {
+    const t = ring / rings;
+    const theta = t * Math.PI * 0.5;
+    const a = (seg / segs) * Math.PI * 2;
+    const r = Math.sin(theta);
+    return [Math.sin(a) * rx * r, cy + Math.cos(theta) * ry, cz + Math.cos(a) * rz * r];
+  }
+
+  positions.push(0, cy + ry, cz);
+  for (let ring = 1; ring <= rings; ring++) {
+    for (let seg = 0; seg <= segs; seg++) {
+      positions.push.apply(positions, topPoint(ring, seg === segs ? 0 : seg));
+    }
+  }
+  for (let seg = 0; seg < segs; seg++) {
+    indices.push(0, 1 + seg, 1 + seg + 1);
+  }
+  for (let ring = 1; ring < rings; ring++) {
+    for (let seg = 0; seg < segs; seg++) {
+      const a = 1 + (ring - 1) * stride + seg;
+      const b = 1 + ring * stride + seg;
+      indices.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+
+  const botCenter = positions.length / 3;
+  positions.push(0, botY, cz);
+  const botRing = positions.length / 3;
+  for (let seg = 0; seg <= segs; seg++) {
+    const a = (seg / segs) * Math.PI * 2;
+    positions.push(Math.sin(a) * rx, botY, cz + Math.cos(a) * rz);
+  }
+  for (let seg = 0; seg < segs; seg++) {
+    indices.push(botCenter, botRing + seg + 1, botRing + seg);
+  }
+
+  const eqRing = 1 + (rings - 1) * stride;
+  for (let seg = 0; seg < segs; seg++) {
+    const t0 = eqRing + seg;
+    const t1 = eqRing + seg + 1;
+    const b0 = botRing + seg;
+    const b1 = botRing + seg + 1;
+    indices.push(t0, b0, t1, t1, b0, b1);
+  }
+
+  return cowboyGeometry(positions, indices);
+}
+
+export function createCapHat(look, preview) {
+  look = look || {};
+  if (look.hat && look.hat !== "cap") return null;
+  const color = look.cap || "#ef4933";
+  const group = new THREE.Group();
+  const cloth = new THREE.MeshStandardMaterial({ color: color, roughness: 0.62 });
+  const under = new THREE.MeshStandardMaterial({ color: shade(color, -28), roughness: 0.7 });
+  const buttonMat = new THREE.MeshStandardMaterial({ color: "#ffbb44", roughness: 0.4 });
+  if (preview) {
+    [cloth, under, buttonMat].forEach(function (mat) {
+      mat.transparent = true;
+      mat.opacity = preview.opacity == null ? 0.6 : preview.opacity;
+      mat.depthWrite = false;
+    });
+  }
+
+  const crown = new THREE.Mesh(capCrownGeometry(), cloth);
+  const lining = new THREE.Mesh(new THREE.CircleGeometry(1, 36), under);
+  lining.rotation.x = Math.PI / 2;
+  lining.scale.set(20.6, 20.2, 1);
+  lining.position.set(0, 84.22, -1);
+  const bill = new THREE.Mesh(capBillGeometry(), cloth);
+  const button = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), buttonMat);
+  button.scale.set(3, 2, 3);
+  button.position.set(0, 98, -1);
+
+  group.add(crown, lining, bill, button);
+  group.traverse(function (node) {
+    if (!node.isMesh) return;
+    node.castShadow = true;
+    node.receiveShadow = true;
+  });
+  group.userData.dispose = function () {
+    group.traverse(function (node) {
+      if (node.isMesh) node.geometry.dispose();
+    });
+    cloth.dispose();
+    under.dispose();
+    buttonMat.dispose();
+  };
+  return group;
+}
+
 // A plastic sand pail worn upside down, in the same 100-unit figure space as npcParts.
-// Null when the look is wearing the cap, which stays part of the ellipsoid figure.
 export function createBucketHat(look) {
   look = look || {};
   if (look.hat !== "bucket") return null;
@@ -425,7 +574,7 @@ export function createCrownHat(look) {
 }
 
 export function createWornHat(look) {
-  return createBucketHat(look) || createCowboyHat(look) || createAlienHat(look) || createCrownHat(look);
+  return createBucketHat(look) || createCowboyHat(look) || createAlienHat(look) || createCrownHat(look) || createCapHat(look);
 }
 
 export function createNpcModel(height) {
@@ -454,7 +603,19 @@ export function createNpcModel(height) {
       const figure = template.clone();
       figure.material = finish;
       figure.castShadow = figure.receiveShadow = shadow;
-      return figure;
+      const hat = createCapHat({ hat: "cap" }, finish && finish.transparent ? finish : null);
+      hat.scale.setScalar(height / 100);
+      hat.traverse(function (node) {
+        if (!node.isMesh) return;
+        node.castShadow = node.receiveShadow = shadow;
+      });
+      const group = new THREE.Group();
+      group.add(figure, hat);
+      group.dispose = function () {
+        figure.dispose();
+        hat.userData.dispose();
+      };
+      return group;
     },
     dispose() {
       geometry.dispose();

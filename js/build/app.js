@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=flag29";
+import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=flag52";
+import { drawToon } from "./toon.js?v=toon17";
 import { createFlyCamera } from "./fly-camera.js?v=mp31";
-import { createSandTools } from "./bucket.js?v=pk60";
-import { createInventory } from "./inventory.js?v=pk11";
+import { createSandTools } from "./bucket.js?v=pk101";
+import { createInventory } from "./inventory.js?v=pk15";
 
 const THUMB_WIDTH = 320;
 const THUMB_HEIGHT = 180;
@@ -70,6 +71,7 @@ export function startBuild(root) {
   function loadCastle() {
     if (!buildId || !window.Sandbox || !window.Sandbox.getBuild) return;
     const build = window.Sandbox.getBuild(buildId);
+    if (build && build.sand) tools.importSand(build.sand);
     if (build && Array.isArray(build.pieces)) tools.importPieces(build.pieces);
     if (window.Sandbox.markBuildUsed) window.Sandbox.markBuildUsed(buildId);
   }
@@ -83,13 +85,13 @@ export function startBuild(root) {
     try {
       const size = renderer.getSize(new THREE.Vector2());
       renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
-      renderer.render(world.scene, thumbCamera);
+      drawToon(renderer, world.scene, thumbCamera);
       const shot = document.createElement("canvas");
       shot.width = THUMB_WIDTH;
       shot.height = THUMB_HEIGHT;
       shot.getContext("2d").drawImage(canvas, 0, 0, THUMB_WIDTH, THUMB_HEIGHT);
       renderer.setSize(size.x, size.y, false);
-      renderer.render(world.scene, camera);
+      drawToon(renderer, world.scene, camera);
       return shot.toDataURL("image/jpeg", 0.78);
     } catch (err) {
       resize();
@@ -99,7 +101,7 @@ export function startBuild(root) {
 
   function saveCastle() {
     if (!window.Sandbox || !window.Sandbox.saveBuild) return;
-    const saved = window.Sandbox.saveBuild(buildId, tools.exportPieces(), thumbnail());
+    const saved = window.Sandbox.saveBuild(buildId, tools.exportPieces(), thumbnail(), undefined, tools.exportSand());
     buildId = saved.id;
     window.Sandbox.buildChoice = { mode: "open", id: buildId };
     if (window.Sandbox.markBuildUsed) window.Sandbox.markBuildUsed(buildId);
@@ -158,12 +160,12 @@ export function startBuild(root) {
       world.update(clock.elapsedTime);
       if (!paused && !browsing) {
         fly.update(dt);
-        tools.update();
+        tools.update(dt);
       }
       syncHistoryButtons();
       inventory.sync();
       setHint(inventory.hint() || defaultHint);
-      renderer.render(world.scene, camera);
+      drawToon(renderer, world.scene, camera);
     } catch (err) {
       console.error(err);
     }
@@ -185,7 +187,7 @@ export function startBuild(root) {
     // What's in the sandbox right now (saved or not), for a map file.
     exportMap: function () {
       const build = buildId && window.Sandbox && window.Sandbox.getBuild ? window.Sandbox.getBuild(buildId) : null;
-      return { name: build ? build.name : "New build", pieces: tools.exportPieces() };
+      return { name: build ? build.name : "New build", pieces: tools.exportPieces(), sand: tools.exportSand() };
     },
     stop: function () {
       if (window.Sandbox && window.Sandbox.ambient) window.Sandbox.ambient.unlisten(camera);

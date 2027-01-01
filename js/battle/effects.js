@@ -124,6 +124,9 @@ export function createEffects(scene) {
         if (mark.visible && mark.position.distanceTo(center) < radius) mark.visible = false;
       });
     },
+    clearAllMarks() {
+      marks.forEach(function (mark) { mark.visible = false; });
+    },
     mark(point, normal, size) {
       const mark = marks[nextMark];
       nextMark = (nextMark + 1) % MARK_COUNT;

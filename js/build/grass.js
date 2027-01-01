@@ -1,5 +1,36 @@
 import * as THREE from "three";
 
+const STORE_KEY = "sandbox-battle.grass";
+const fields = [];
+let grassOn = true;
+
+try {
+  const raw = localStorage.getItem(STORE_KEY);
+  if (raw === "0") grassOn = false;
+} catch (err) {
+  grassOn = true;
+}
+
+function applyGrassVisible() {
+  fields.forEach(function (meshes) {
+    meshes.forEach(function (mesh) { mesh.visible = grassOn; });
+  });
+}
+
+export function grassVisible() {
+  return grassOn;
+}
+
+export function setGrassVisible(on) {
+  grassOn = !!on;
+  try {
+    localStorage.setItem(STORE_KEY, grassOn ? "1" : "0");
+  } catch (err) {
+    // Ignore private-mode storage failures.
+  }
+  applyGrassVisible();
+}
+
 const NEAR_BAND = 0.4;
 const FIELD_REACH = 4;
 const NEAR_BLADES = 7000;
@@ -111,6 +142,7 @@ export function addYardGrass(scene, sandbox, avoid, yard) {
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
+    mesh.userData.skipOutline = true;
     // Bullets and rays pass straight through the grass.
     mesh.raycast = function () {};
     scene.add(mesh);
@@ -214,13 +246,17 @@ export function addYardGrass(scene, sandbox, avoid, yard) {
   meshes.forEach(function (mesh) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.visible = grassOn;
   });
+  fields.push(meshes);
 
   return {
     update(elapsed) {
       time.value = elapsed;
     },
     dispose() {
+      const index = fields.indexOf(meshes);
+      if (index >= 0) fields.splice(index, 1);
       meshes.forEach(function (mesh) {
         mesh.geometry.dispose();
         mesh.dispose();

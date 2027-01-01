@@ -1,0 +1,10 @@
+---
+description: Do not browser-test unless the user asks
+alwaysApply: true
+---
+
+# Browser testing
+
+Do not open, drive, or screenshot the browser, and do not use desktop or computer-use tools to try the game, unless the user explicitly asks for a browser test or visual check.
+
+Write the code as carefully as you can, then tell the user when you think it is ready so they can test it.

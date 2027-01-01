@@ -1,8 +1,10 @@
-import { SANDBOX, sandHeight } from "../build/sandbox.js?v=flag29";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=pk60";
+import { SANDBOX, sandHeight } from "../build/sandbox.js?v=flag52";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk101";
+import { readSandHeights, sampleSandHeights } from "../build/sculpt.js?v=sculpt25";
 import { houseHeight } from "../build/house.js?v=mp31";
-import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=mp31";
-import { boxParts as packParts } from "../build/box-pieces.js?v=pk24";
+import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=bridge4";
+import { boxParts as packParts } from "../build/box-pieces.js?v=pk32";
+import { BUNKER } from "../build/army.js?v=pk16";
 
 export const YARD_LIMIT = 6;
 
@@ -18,7 +20,11 @@ const BRIDGE_PILLAR_RADIUS = 0.006;
 // step with no gap back onto the deck once you're up.
 const LADDER_DEPTH = 0.004;
 // Ground height under any point, matching the meshes the build tools draw.
-export function createTerrain(pieces) {
+export function createTerrain(pieces, sand) {
+  const sculpt = readSandHeights(sand);
+  function floorAt(x, z) {
+    return sandHeight(x, z) + sampleSandHeights(sculpt, x, z);
+  }
   const base = SANDBOX.sandY - P.sandInset;
   const halfW = SANDBOX.width / 2;
   const halfD = SANDBOX.depth / 2;
@@ -62,7 +68,7 @@ export function createTerrain(pieces) {
       reach: reach[piece.type],
       height: Number.isFinite(piece.height) ? piece.height : P.hillHeight,
       // Props stood on a tower, wall or hill instead of the sand.
-      lift: piece.lift > 0 ? piece.lift : 0
+      lift: Number.isFinite(piece.lift) ? piece.lift : 0
     };
     if (piece.type === "bridge") {
       shape.span = bridgeSpan(piece);
@@ -122,6 +128,27 @@ export function createTerrain(pieces) {
     return -Infinity;
   }
 
+  function partTop(part, lx, lz) {
+    const b = part.b;
+    if (part.slope) {
+      const span = b[5] - b[4];
+      const t = span > 0 ? Math.max(0, Math.min(1, (b[5] - lz) / span)) : 0;
+      return part.slope[0] + (part.slope[1] - part.slope[0]) * t;
+    }
+    if (part.slopeX) {
+      const span = b[1] - b[0];
+      const t = span > 0 ? Math.max(0, Math.min(1, (b[1] - lx) / span)) : 0;
+      return part.slopeX[0] + (part.slopeX[1] - part.slopeX[0]) * t;
+    }
+    if (part.hip) {
+      const hip = part.hip;
+      const tx = hip.ox === hip.ix ? 0 : Math.max(0, Math.min(1, (lx - hip.ix) / (hip.ox - hip.ix)));
+      const tz = hip.oz === hip.iz ? 0 : Math.max(0, Math.min(1, (lz - hip.iz) / (hip.oz - hip.iz)));
+      return hip.high + (hip.low - hip.high) * Math.max(tx, tz);
+    }
+    return b[3];
+  }
+
   // Seen from height `from`: the highest box top under the point, leaving out
   // boxes overhead (an arch, a roof) until you're up on them. Also reports
   // that part's material name for footsteps.
@@ -133,7 +160,7 @@ export function createTerrain(pieces) {
       const part = s.parts[i];
       const b = part.b;
       if (lx < b[0] || lx > b[1] || lz < b[4] || lz > b[5]) continue;
-      const top = base + (part.slope ? part.slope[0] + (part.slope[1] - part.slope[0]) * (b[5] - lz) / (b[5] - b[4]) : b[3]);
+      const top = base + partTop(part, lx, lz);
       if (base + b[2] > from + STEP_UP && from < top - STEP_UP) continue;
       if (top > h) {
         h = top;
@@ -154,7 +181,7 @@ export function createTerrain(pieces) {
     }
     if (material.indexOf("wood") === 0 || material === "roof" || material === "sign") return "wood";
     if (type.indexOf("dungeon-") === 0) return "plastic";
-    if (material === "concrete" || material.indexOf("rock") === 0 || material === "brick" || material === "adobe" || material.indexOf("moon") === 0) return "stone";
+    if (material === "concrete" || material === "concreteDark" || material.indexOf("rock") === 0 || material === "brick" || material === "adobe" || material.indexOf("moon") === 0) return "stone";
     if (material.indexOf("metal") === 0 || material === "iron" || material === "silver" || material === "wire" || material === "hull" || material === "rust" || material === "gold") return "metal";
     return "plastic";
   }
@@ -193,17 +220,17 @@ export function createTerrain(pieces) {
         const offset = angle - Math.round(angle / footStep) * footStep;
         if (Math.abs(offset) <= P.footArc / 2) h = P.towerHeight - 0.002 + P.footHeight;
       }
-      return base + h;
+      return base + s.lift + h;
     }
-    if (s.type === "wall") return base + frustum(r, P.wallTop, P.wallRadius, P.wallHeight);
-    if (s.type === "hill") return base + s.height * 0.5 * (1 + Math.cos(Math.PI * r / P.hillRadius));
-    if (s.type === "npc") return SANDBOX.sandY + (s.lift || sandHeight(s.x, s.z)) + P.figureHeight;
+    if (s.type === "wall") return base + s.lift + frustum(r, P.wallTop, P.wallRadius, P.wallHeight);
+    if (s.type === "hill") return base + s.lift + s.height * 0.5 * (1 + Math.cos(Math.PI * r / P.hillRadius));
+    if (s.type === "npc") return SANDBOX.sandY + (s.lift || floorAt(s.x, s.z)) + P.figureHeight;
 
     const lx = dx * s.cos - dz * s.sin;
     const lz = dx * s.sin + dz * s.cos;
     if (s.type === "ramp") {
       if (Math.abs(lx) > P.rampWidth / 2 || Math.abs(lz) > P.rampLength / 2) return -Infinity;
-      return base + P.wallHeight * (lz / P.rampLength + 0.5);
+      return base + s.lift + P.wallHeight * (lz / P.rampLength + 0.5);
     }
     if (s.parts) return partsHit(s, lx, lz, from).h;
     if (s.type === "hut") return hutHeight(lx, lz, from, s.lift);
@@ -220,7 +247,7 @@ export function createTerrain(pieces) {
     const ax = Math.abs(x);
     const az = Math.abs(z);
     if (ax <= halfW && az <= halfD) {
-      let h = SANDBOX.sandY + sandHeight(x, z);
+      let h = SANDBOX.sandY + floorAt(x, z);
       for (let i = 0; i < shapes.length; i++) {
         const s = shapes[i];
         const dx = x - s.x;
@@ -248,7 +275,7 @@ export function createTerrain(pieces) {
     const ax = Math.abs(x);
     const az = Math.abs(z);
     if (ax <= halfW && az <= halfD) {
-      let h = SANDBOX.sandY + sandHeight(x, z);
+      let h = SANDBOX.sandY + floorAt(x, z);
       let kind = "sand";
       for (let i = 0; i < shapes.length; i++) {
         const s = shapes[i];
@@ -275,6 +302,25 @@ export function createTerrain(pieces) {
     if (house > 0 && house < 0.2) return "stone";
     if (house > 0) return "wood";
     return "grass";
+  }
+
+  // Inside a bunker, under the roof, the walls stay walls: walking into them
+  // does not start a climb onto the roof.
+  function canClimb(x, z, fromY) {
+    const from = fromY === undefined ? Infinity : fromY;
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      if (s.type !== "army-bunker") continue;
+      const dx = x - s.x;
+      const dz = z - s.z;
+      if (dx * dx + dz * dz > s.reach * s.reach) continue;
+      const lx = dx * s.cos - dz * s.sin;
+      const lz = dx * s.sin + dz * s.cos;
+      if (Math.abs(lx) > BUNKER.hx || Math.abs(lz) > BUNKER.hz) continue;
+      const roof = SANDBOX.sandY + s.lift + BUNKER.h;
+      if (from < roof - STEP_UP) return false;
+    }
+    return true;
   }
 
   // Whether nothing solid fills the space between two heights at (x, z):
@@ -325,5 +371,11 @@ export function createTerrain(pieces) {
     });
   }
 
-  return { heightAt: heightAt, surfaceAt: surfaceAt, headroom: headroom, useGrid: useGrid };
+  function clearGrid(record) {
+    shapes.forEach(function (s) {
+      if (s.type === record.type && s.x === record.x && s.z === record.z) delete s.grid;
+    });
+  }
+
+  return { heightAt: heightAt, surfaceAt: surfaceAt, headroom: headroom, canClimb: canClimb, useGrid: useGrid, clearGrid: clearGrid };
 }

@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp31";
-import "./sand-debug.js?v=flag29";
-import { addSandDetails } from "./sand-details.js";
-import { addYardGrass } from "./grass.js?v=mp31";
+import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp32";
+import "./sand-debug.js?v=flag48";
+import { addSandDetails } from "./sand-details.js?v=shell1";
+import { createSandWater } from "./sand-water.js?v=water3";
+import { addYardGrass } from "./grass.js?v=grass2";
 import { addPlayfort } from "./playfort.js?v=mp31";
 import { addPicketFence } from "./picket-fence.js?v=mp31";
 import { addHouse, HOUSE } from "./house.js?v=mp31";
@@ -306,7 +307,13 @@ export function createSandboxWorld(renderer, options) {
   sand.castShadow = true;
   refreshSandContact(sand, []);
   box.add(sand);
-  addSandDetails(sand, sandHeight);
+  addSandDetails(sand);
+  const water = createSandWater(sand);
+  box.add(water.mesh);
+  scene.userData.sandboxOutline = {
+    hx: SANDBOX.width / 2 + SANDBOX.wall,
+    hz: SANDBOX.depth / 2 + SANDBOX.wall
+  };
   scene.add(box);
   const yardGrass = addYardGrass(scene, SANDBOX, [
     { x: -1.72, z: 1.42, r: 0.14 },
@@ -327,6 +334,9 @@ export function createSandboxWorld(renderer, options) {
     [FENCE_X, fenceEnd],
     [HOUSE.halfWidth, fenceEnd]
   ], [0, 0]);
+  scene.children.forEach(function (child) {
+    if (child !== box) child.userData.skipOutline = true;
+  });
 
   let environmentTarget = null;
   if (renderer) {
@@ -347,11 +357,13 @@ export function createSandboxWorld(renderer, options) {
   bucket.add(body, handle);
   bucket.position.set(-1.72, 0, 1.42);
   bucket.rotation.z = 0.18;
+  bucket.userData.skipOutline = true;
   scene.add(bucket);
 
   return {
     scene: scene,
     sand: sand,
+    water: water.mesh,
     sandMaps: sandMaps,
     pieceMaterial: pieceMaterial,
     previewMaterial: previewMaterial,
@@ -369,6 +381,7 @@ export function createSandboxWorld(renderer, options) {
       playfort.dispose();
       house.dispose();
       fence.dispose();
+      water.dispose();
       sandMaps.map.dispose();
       sandMaps.normalMap.dispose();
       sandMaterial.dispose();

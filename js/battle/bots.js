@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
-import { SANDBOX } from "../build/sandbox.js?v=flag29";
-import { createPlayer } from "./player.js?v=pk53";
-import { TEAMS, otherTeam } from "./ctf.js?v=pk48";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
+import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { createPlayer } from "./player.js?v=pk94";
+import { TEAMS, otherTeam } from "./ctf.js?v=pk72";
+import { randomLoadout, weaponIndex } from "./loadout.js?v=load3";
 
 const FIGURE = PIECE_SIZE.figureHeight;
 const EYE = FIGURE * 0.86;
@@ -23,8 +24,8 @@ const RANGE = 3;
 const SLOP = 1.3;
 const STEP = 0.01;
 const POSE_ROUND = (v) => Math.round(v * 10000) / 10000;
-// w: the arsenal slot the avatar holds. Medkit stays a player tool.
-const LOADOUTS = [
+// w: the arsenal slot the avatar holds. Medkit and grenades stay player tools.
+const GUNS = [
   { w: 0, weight: 0.32, interval: 0.11, mag: 30, reserve: 90, reload: 1.7, spread: 0.012, pellets: 1, power: 1, burst: [4, 9], gap: [0.25, 0.6], range: 1.4, keep: 0.6 },
   { w: 1, weight: 0.22, interval: 0.85, mag: 6, reserve: 24, reload: 2.2, spread: 0.07, pellets: 9, power: 1, burst: [1, 1], gap: [0, 0.2], range: 0.55, keep: 0.25 },
   { w: 2, weight: 0.16, interval: 0.7, mag: 1, reserve: 6, reload: 2.4, spread: 0.03, aim: 1.4, pellets: 1, power: 9, burst: [1, 1], gap: [0.3, 0.8], range: 1.6, keep: 0.85, rocket: true },
@@ -42,18 +43,9 @@ function aimHeight(target) {
   return target && target.prone ? FIGURE * 0.18 : CHEST;
 }
 
-function pickLoadout() {
-  let roll = Math.random();
-  for (let i = 0; i < LOADOUTS.length; i++) {
-    roll -= LOADOUTS[i].weight;
-    if (roll <= 0) return LOADOUTS[i];
-  }
-  return LOADOUTS[0];
-}
-
-function pickOther(preferred) {
-  const choices = LOADOUTS.filter(function (gun) { return gun.w !== preferred.w; });
-  return choices[Math.floor(Math.random() * choices.length)];
+function gunOf(id) {
+  const w = weaponIndex(id);
+  return GUNS.find(function (gun) { return gun.w === w; }) || GUNS[0];
 }
 
 function turnToward(current, target, max) {
@@ -91,7 +83,7 @@ export function createBots(options) {
     const bot = {
       id: id, team: team, keys: keys, body: body,
       yaw: spot.yaw, pitch: 0, health: MAX_HEALTH, down: false, respawn: 0, deaths: 0,
-      preferred: null, gun: null, ammo: null, reloading: 0, cooldown: 0, burst: 0, gap: 0, swap: 0,
+      kit: null, preferred: null, secondary: null, melee: null, gun: null, ammo: null, reloading: 0, cooldown: 0, burst: 0, gap: 0, swap: 0,
       target: null, visible: false, unseen: 0, react: 0,
       err: new THREE.Vector3(), errGoal: new THREE.Vector3(), errTimer: 0, settle: 1,
       look: 0, patrol: null, patrolTime: 0, knowsFlag: false, knowsOwn: false,
@@ -101,14 +93,17 @@ export function createBots(options) {
       strafe: 1, strafeTime: 0, step: "diag", retreat: false, jump: false, crouch: false, crouchTime: 0,
       patrolWait: 0, patrolPaused: false
     };
-    bot.preferred = pickLoadout();
+    bot.kit = randomLoadout();
+    bot.preferred = gunOf(bot.kit.primary);
+    bot.secondary = gunOf(bot.kit.secondary);
+    bot.melee = gunOf(bot.kit.melee);
     bot.swap = rand(8, 14);
     arm(bot);
     bots.set(id, bot);
   }
 
   function freshAmmo() {
-    return LOADOUTS.map(function (gun) {
+    return GUNS.map(function (gun) {
       return { mag: gun.mag, reserve: gun.reserve };
     });
   }
@@ -148,15 +143,24 @@ export function createBots(options) {
     bot.gap = 0;
   }
 
-  // Stay on the preferred weapon most of the time, and only borrow another briefly.
-  function maybeSwap(bot, dt) {
+  // Stay on the primary most of the time, borrow the secondary briefly, and draw the bat up close.
+  function chooseGun(bot, dt, dist) {
+    if (dist != null && dist < bot.melee.range * 1.2) {
+      if (bot.gun !== bot.melee) equip(bot, bot.melee);
+      return;
+    }
+    if (bot.gun === bot.melee) {
+      equip(bot, bot.preferred);
+      bot.swap = rand(8, 14);
+      return;
+    }
     bot.swap -= dt;
     if (bot.swap > 0) return;
-    if (bot.gun !== bot.preferred) {
+    if (bot.gun === bot.secondary) {
       equip(bot, bot.preferred);
       bot.swap = rand(9, 16);
     } else if (Math.random() < 0.28) {
-      equip(bot, pickOther(bot.preferred));
+      equip(bot, bot.secondary);
       bot.swap = rand(3, 6);
     } else {
       bot.swap = rand(5, 10);
@@ -338,7 +342,7 @@ export function createBots(options) {
   function goalOf(bot, all) {
     const p = bot.body.position;
     const st = ctf.state();
-    const end = TEAMS[bot.team].end;
+    const end = ctf.endOf(bot.team);
     const enemy = otherTeam(bot.team);
     if (ctf.carrying(bot.id)) {
       // Cross the capture line on open sand, clear of the wooden frame.
@@ -603,7 +607,7 @@ export function createBots(options) {
     }
 
     // The last stretch is the capture line. Don't treat the end wall past it as a blockage.
-    const end = TEAMS[bot.team].end;
+    const end = ctf.endOf(bot.team);
     if (p.x * end >= SANDBOX.width / 2 - ctf.capture - 0.08) {
       bot.avoidTime = 0;
       return { mx: dx, mz: dz };
@@ -647,7 +651,6 @@ export function createBots(options) {
       return;
     }
     const p = body.position;
-    maybeSwap(bot, dt);
     ctf.botTouch(bot.id, p);
     ctf.botReturn(bot.id, p);
     const carrying = !!ctf.carrying(bot.id);
@@ -735,6 +738,10 @@ export function createBots(options) {
       bot.crouch = false;
     } else if (!aim && !(bot.patrolWait > 0)) {
       bot.crouch = false;
+    }
+    if (!carrying) {
+      const near = target && !bot.down ? Math.hypot(target.x - p.x, target.z - p.z) : null;
+      chooseGun(bot, dt, bot.visible ? near : null);
     }
     if (!carrying && arrived && !aim) mx = mz = 0;
 
@@ -843,7 +850,8 @@ export function createBots(options) {
   // down at zero.
   function hit(id, amount, by, knock) {
     const bot = bots.get(id);
-    if (!bot || bot.down) return;
+    if (!bot || bot.down) return 0;
+    const dealt = Math.min(amount, Math.max(0, bot.health));
     bot.health -= amount;
     if (!bot.target || !bot.visible) {
       bot.target = by;
@@ -860,7 +868,7 @@ export function createBots(options) {
         bot.body.setDown(true);
         clearKeys(bot);
       }
-      return;
+      return dealt;
     }
     bot.stunned = false;
     bot.rising = false;
@@ -871,6 +879,7 @@ export function createBots(options) {
     bot.body.setDown(true);
     clearKeys(bot);
     options.knockedOut(id, by);
+    return dealt;
   }
 
   // [x, y, z, yaw, pitch, crouch, down, weapon, running, airborne, flag carried]
@@ -947,6 +956,10 @@ export function createBots(options) {
     reloading: function (id) {
       const bot = bots.get(id);
       return !!(bot && bot.reloading > 0);
+    },
+    restartHalf: function () {
+      rockets.length = 0;
+      bots.forEach(respawn);
     },
     dispose: function () {
       bots.forEach(function (bot) { bot.body.dispose(); });

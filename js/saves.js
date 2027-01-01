@@ -64,7 +64,7 @@
 
   // thumb: a small JPEG data URL of the castle, or null to keep the old one.
   // name: only used when this makes a new build.
-  Sandbox.saveBuild = function (id, pieces, thumb, name) {
+  Sandbox.saveBuild = function (id, pieces, thumb, name, sand) {
     var store = readStore();
     var build = null;
     for (var i = 0; i < store.builds.length; i++) {
@@ -77,9 +77,12 @@
         updated: Date.now(),
         pieces: pieces || []
       };
+      if (sand) build.sand = sand;
       store.builds.push(build);
     } else {
       build.pieces = pieces || [];
+      if (sand) build.sand = sand;
+      else delete build.sand;
       build.updated = Date.now();
     }
     if (thumb) build.thumb = thumb;
@@ -108,13 +111,14 @@
     "army-hedgehog", "army-tent", "army-jeep"
   ];
 
-  Sandbox.mapText = function (name, pieces) {
+  Sandbox.mapText = function (name, pieces, sand) {
     var list = (pieces || []).map(function (p) { return "    " + JSON.stringify(p); });
+    var sandLine = sand ? ',\n  "sand": ' + JSON.stringify(sand) : "";
     return "{\n" +
       '  "kind": "' + MAP_KIND + '",\n' +
       '  "version": 1,\n' +
       '  "name": ' + JSON.stringify(name || "Build") + ",\n" +
-      '  "pieces": [' + (list.length ? "\n" + list.join(",\n") + "\n  " : "") + "]\n" +
+      '  "pieces": [' + (list.length ? "\n" + list.join(",\n") + "\n  " : "") + "]" + sandLine + "\n" +
       "}\n";
   };
 
@@ -149,7 +153,8 @@
       return p && typeof p === "object" && PIECE_TYPES.indexOf(p.type) >= 0 &&
         Number.isFinite(p.x) && Number.isFinite(p.z);
     });
-    if (pieces.length && !valid.length) throw new Error("That map has no pieces this game knows how to build.");
+    var sand = data && Array.isArray(data.sand) ? data.sand : null;
+    if (pieces.length && !valid.length && !sand) throw new Error("That map has no pieces this game knows how to build.");
     var name = data && typeof data.name === "string" && data.name.trim() ? data.name.trim().slice(0, 40) : "";
     var taken = readStore().builds.map(function (b) { return b.name; });
     if (name && taken.indexOf(name) >= 0) {
@@ -157,7 +162,7 @@
       while (taken.indexOf(name + " (" + n + ")") >= 0) n++;
       name = name + " (" + n + ")";
     }
-    return Sandbox.saveBuild(null, valid, null, name || null);
+    return Sandbox.saveBuild(null, valid, null, name || null, sand);
   };
 
   // The build last opened in build mode or played in battle.

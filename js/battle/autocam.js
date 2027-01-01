@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { SANDBOX } from "../build/sandbox.js?v=flag52";
 
 const ORBIT_SPEED = 0.055;
 const FOLLOW = 0.38;
@@ -36,9 +36,12 @@ const SAND_SIDE = 0.026;
 const SAND_LIFT = 0.014;
 const FOLLOW_CARRIER = 3.4;
 const YAW_FOLLOW = 5.2;
+const FOLLOW_OTS = 2.15;
+const YAW_OTS = 2.9;
+const OTS_HOLD = 5.4;
 const FIRE_CUT_AGE = 4;
 const FIRE_CUT_CHANCE = 0.28;
-const FIRE_OTA_MAX = 3;
+const FIRE_OTS_SKIP = 3;
 
 function damp(current, target, rate, dt) {
   return current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -103,8 +106,10 @@ export function createAutocam(camera, terrain, figureHeight) {
   let carrierSide = 1;
   let carrierYaw = 0;
   let carrierPitch = 0;
+  const otsHold = new THREE.Vector3();
+  let otsHoldId = "";
   let reverseAhead = REVERSE_AHEAD;
-  let otaStreak = 0;
+  let fireOtsSkip = 0;
   let sidelineSign = 1;
   let sidelineFov = SIDELINE_FOV_WIDE;
   const dropped = {};
@@ -312,18 +317,6 @@ export function createAutocam(camera, terrain, figureHeight) {
     }
   }
 
-  // After 3 OTA clips, a gunshot must cut to a non-shoulder shot already in the cycle.
-  function nextOtherShot(subjects) {
-    for (let i = 0; i < SHOTS.length; i++) {
-      shot = (shot + 1) % SHOTS.length;
-      if (SHOTS[shot].kind === "shoulder") continue;
-      if (needsCarrier(SHOTS[shot].kind) && !carriersOf(subjects).length) continue;
-      if (needsCast(SHOTS[shot].kind) && !subjects.length) continue;
-      return;
-    }
-    shot = 0;
-  }
-
   function seedCast(subjects, forceId) {
     if (forceId && subjectOf(subjects, forceId)) {
       carrierId = forceId;
@@ -372,7 +365,7 @@ export function createAutocam(camera, terrain, figureHeight) {
     shot = 0;
     hold = nextHold();
     shotAge = 0;
-    otaStreak = 0;
+    fireOtsSkip = 0;
     cutToShot(subjects);
   }
 
@@ -649,10 +642,12 @@ export function createAutocam(camera, terrain, figureHeight) {
     point.y = terrain.heightAt(point.x, point.z, point.y + 0.2) + 0.04;
   }
 
+  function leaveClip() {
+    if (fireOtsSkip > 0) fireOtsSkip -= 1;
+  }
+
   function cutToShot(subjects, forceId) {
     shotAge = 0;
-    if (SHOTS[shot].kind === "shoulder") otaStreak += 1;
-    else otaStreak = 0;
     angle = Math.random() * Math.PI * 2;
     orbitDir = Math.random() < 0.5 ? -1 : 1;
     seedCast(subjects, forceId);
@@ -679,6 +674,10 @@ export function createAutocam(camera, terrain, figureHeight) {
         else carrierSide = pickLeadSide(held, carrierYaw, carrierPitch, SHOTS[shot].kind);
         focus.set(held.x, held.y, held.z);
         aim.copy(focus);
+        if (isOts(SHOTS[shot].kind)) {
+          otsHold.set(held.x, held.y, held.z);
+          otsHoldId = held.id;
+        }
       }
     }
     place(subjects, true, 0);
@@ -689,9 +688,16 @@ export function createAutocam(camera, terrain, figureHeight) {
     const group = cast(subjects);
     const held = isLead(current.kind) ? otsSubject(subjects, needsCarrier(current.kind)) : null;
     if (isOts(current.kind) && held) {
-      if (!snap) carrierYaw = dampAngle(carrierYaw, Number.isFinite(held.yaw) ? held.yaw : carrierYaw, YAW_FOLLOW, dt);
-      carrierPoint(held, carrierYaw, carrierSide, CARRIER_BACK, want);
-      carrierLook(held, carrierYaw, lookTarget);
+      // Ease the tracked body so walk bob and short strafes do not whip the shot.
+      if (snap || otsHoldId !== held.id) {
+        otsHold.set(held.x, held.y, held.z);
+        otsHoldId = held.id;
+      } else {
+        dampVec(otsHold, held, OTS_HOLD, dt);
+      }
+      if (!snap) carrierYaw = dampAngle(carrierYaw, Number.isFinite(held.yaw) ? held.yaw : carrierYaw, YAW_OTS, dt);
+      carrierPoint(otsHold, carrierYaw, carrierSide, CARRIER_BACK, want);
+      carrierLook(otsHold, carrierYaw, lookTarget);
     } else if (current.kind === "sideline" && held) {
       sidelinePoint(sidelineSign, want);
       lookTarget.set(held.x, held.y + lookLift, held.z);
@@ -731,9 +737,9 @@ export function createAutocam(camera, terrain, figureHeight) {
     const floor = terrain.heightAt(want.x, want.z, want.y) + floorPad;
     if (want.y < floor) want.y = floor;
     if (snap) camera.position.copy(want);
-    else dampVec(camera.position, want, isLead(current.kind) ? FOLLOW_CARRIER : current.kind === "follow" ? 2.3 : GLIDE, dt);
+    else dampVec(camera.position, want, isOts(current.kind) ? FOLLOW_OTS : isLead(current.kind) ? FOLLOW_CARRIER : current.kind === "follow" ? 2.3 : GLIDE, dt);
     if (current.kind === "follow") keepClear(camera.position, group);
-    if (isOts(current.kind) && held) keepCarrierClear(camera.position, held, carrierYaw);
+    if (isOts(current.kind) && held) keepCarrierClear(camera.position, otsHold, carrierYaw);
     if (current.kind === "reverse" && held) keepReverseClear(camera.position, held, carrierYaw, carrierPitch);
     if (current.kind === "sand" && held) keepSandClear(camera.position, held, carrierYaw);
     if (current.kind === "sideline" && held) keepSidelineClear(camera.position);
@@ -748,6 +754,7 @@ export function createAutocam(camera, terrain, figureHeight) {
     shotAge += dt;
     hold -= dt;
     if (hold <= 0) {
+      leaveClip();
       nextShot(subjects);
       hold = nextHold();
       cutToShot(subjects);
@@ -757,6 +764,7 @@ export function createAutocam(camera, terrain, figureHeight) {
       const held = otsSubject(subjects, needsCarrier(SHOTS[shot].kind));
       const jumped = held && lastPos[held.id] && Math.hypot(held.x - lastPos[held.id].x, held.y - lastPos[held.id].y, held.z - lastPos[held.id].z) > 0.2;
       if (!held || jumped) {
+        leaveClip();
         nextShot(subjects);
         hold = nextHold();
         cutToShot(subjects);
@@ -778,20 +786,14 @@ export function createAutocam(camera, terrain, figureHeight) {
   }
 
   // A gunshot can jump-cut to over-the-shoulder on the shooter once this shot is old enough.
-  // Shoulder OTA from fire may play at most 3 clips in a row; the next fire cut then uses another shot.
+  // After that cutaway, the next three clips cannot take another shooting OTS.
   function fired(id, subjects) {
     if (shotAge < FIRE_CUT_AGE) return false;
+    if (fireOtsSkip > 0) return false;
     if (!id || !subjects || !subjects.length) return false;
     if (!subjectOf(subjects, id)) return false;
     if (isOts(SHOTS[shot].kind) && carrierId === id) return false;
     if (Math.random() >= FIRE_CUT_CHANCE) return false;
-    if (otaStreak >= FIRE_OTA_MAX) {
-      nextOtherShot(subjects);
-      hold = nextHold();
-      const kind = SHOTS[shot].kind;
-      cutToShot(subjects, kind === "reverse" || kind === "sand" ? id : undefined);
-      return true;
-    }
     let idx = shoulderIndex();
     if (idx < 0) {
       SHOTS.push({ name: "shoulder cam", kind: "shoulder" });
@@ -800,6 +802,8 @@ export function createAutocam(camera, terrain, figureHeight) {
     shot = idx;
     hold = nextHold();
     cutToShot(subjects, id);
+    // Keep the shooting OTS blocked through this clip and the next three.
+    fireOtsSkip = FIRE_OTS_SKIP + 1;
     return true;
   }
 
@@ -811,6 +815,7 @@ export function createAutocam(camera, terrain, figureHeight) {
     const pick = Math.random() < 0.5 ? "sideline" : "carrier";
     let idx = shotIndex(pick);
     if (idx < 0) return false;
+    leaveClip();
     shot = idx;
     hold = nextHold();
     cutToShot(subjects, who ? id : undefined);

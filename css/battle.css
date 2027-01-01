@@ -67,6 +67,10 @@ body[data-screen="battle"] {
   stroke-dashoffset: 163.363;
 }
 
+.reload-ring-fill {
+  stroke: #b7bcc2;
+}
+
 .battle-screen .hotbar {
   bottom: 18px;
   gap: 8px;
@@ -654,7 +658,8 @@ body[data-screen="battle"] {
 .battle-screen.is-spectating .ammo,
 .battle-screen.is-spectating .kill-count,
 .battle-screen.is-spectating .team-chip,
-.battle-screen.is-spectating .crosshair {
+.battle-screen.is-spectating .crosshair,
+.battle-screen.is-spectating .ammo-empty {
   display: none;
 }
 
@@ -670,7 +675,12 @@ body[data-screen="battle"] {
   display: none !important;
 }
 
-body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .version-watermark {
+.battle-screen.is-spectating.is-spectate-clean > .scoreboard:not([hidden]) {
+  display: flex !important;
+}
+
+body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .version-watermark,
+body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .fps-counter {
   display: none;
 }
 
@@ -790,6 +800,111 @@ body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .
 
 .team-chip.is-blue {
   background: rgba(63, 125, 224, 0.85);
+}
+
+.scoreboard {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 12, 10, 0.28);
+  pointer-events: none;
+}
+
+.scoreboard[hidden] {
+  display: none;
+}
+
+.scoreboard-card {
+  width: min(760px, 100%);
+  padding: 18px 18px 14px;
+  border: 2px solid var(--hud-line);
+  border-radius: 20px;
+  background: var(--hud-glass);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--hud-shadow);
+  color: #fff;
+}
+
+.scoreboard-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.scoreboard-team {
+  min-width: 0;
+  padding: 10px 12px 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.scoreboard-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.scoreboard-team.is-red .scoreboard-head { color: #ff8a7d; }
+.scoreboard-team.is-blue .scoreboard-head { color: #8fc2ff; }
+
+.scoreboard-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.4em 2.4em 3.2em;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 4px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.scoreboard-row span:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreboard-row span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scoreboard-row.is-labels {
+  padding-top: 0;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.scoreboard-row.is-self {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.scoreboard-hold {
+  margin: 10px 0 0;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.scoreboard-hold kbd {
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  font: inherit;
 }
 
 /* Bugs squished, top right. */
@@ -946,10 +1061,19 @@ body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .
 
 /* Prompts under the crosshair. */
 .flag-hint,
-.down-hint {
+.down-hint,
+.ammo-empty {
   position: absolute;
   left: 50%;
   top: calc(50% + 40px);
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.flag-hint,
+.down-hint {
   padding: 8px 18px;
   border: 2px solid var(--hud-line);
   border-radius: 999px;
@@ -957,10 +1081,13 @@ body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .
   backdrop-filter: blur(12px);
   color: #fff;
   box-shadow: var(--hud-shadow);
-  font-weight: 700;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  pointer-events: none;
+}
+
+.ammo-empty {
+  margin: 0;
+  color: var(--hud-red);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 .flag-hint.is-ok {
@@ -974,7 +1101,8 @@ body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .
 }
 
 .flag-hint[hidden],
-.down-hint[hidden] {
+.down-hint[hidden],
+.ammo-empty[hidden] {
   display: none;
 }
 
@@ -1057,6 +1185,10 @@ body[data-screen="battle"]:has(.battle-screen.is-spectating.is-spectate-clean) .
 
   .wave-pill {
     top: 150px;
+  }
+
+  .scoreboard-teams {
+    grid-template-columns: 1fr;
   }
 
   .battle-screen .hotbar-slot {

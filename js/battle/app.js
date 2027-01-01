@@ -1,23 +1,26 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag29";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk60";
-import { createTerrain } from "./terrain.js?v=foot19";
-import { createPlayer } from "./player.js?v=pk53";
-import { createArsenal } from "./weapons.js?v=ctf58";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag52";
+import { drawToon } from "../build/toon.js?v=toon17";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk101";
+import { createTerrain } from "./terrain.js?v=foot61";
+import { sandHasHeight } from "../build/sculpt.js?v=sculpt25";
+import { createPlayer } from "./player.js?v=pk94";
+import { createArsenal } from "./weapons.js?v=ctf91";
+import { kitOf, loadLoadout } from "./loadout.js?v=load3";
 
 import { createSounds, stereoPan } from "./sounds.js?v=foot12";
 import { sfxLevel } from "./sfx-mix.js?v=sfx5";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk42";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk65";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk44";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk42";
-import { createRemotePlayers } from "./remote-players.js?v=pk153";
-import { loadLook } from "../look.js?v=look8";
-import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk48";
+import { createCarver } from "./carve.js?v=pk88";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk65";
+import { createRemotePlayers } from "./remote-players.js?v=pk199";
+import { loadLook } from "../look.js?v=look9";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk72";
 import { bindFlagBattle, unbindFlagBattle, debugHoldColor, savedTeamSize } from "./flag-hold.js?v=flag7";
-import { STAND_TIME } from "./ragdoll.js?v=rag44";
-import { createBots } from "./bots.js?v=pk87";
-import { createAutocam } from "./autocam.js?v=cam28";
+import { STAND_TIME } from "./ragdoll.js?v=rag86";
+import { createBots } from "./bots.js?v=pk132";
+import { createAutocam } from "./autocam.js?v=cam53";
 
 export { assignTeams };
 
@@ -83,10 +86,12 @@ function defaultCastle() {
 export function loadCastle(buildId) {
   const builds = window.Sandbox && window.Sandbox.listBuilds ? window.Sandbox.listBuilds() : [];
   const official = (window.Sandbox && window.Sandbox.officialMaps) || [];
-  const usable = builds.filter(function (b) { return Array.isArray(b.pieces) && b.pieces.length; });
+  const usable = builds.filter(function (b) {
+    return (Array.isArray(b.pieces) && b.pieces.length) || sandHasHeight(b.sand);
+  });
   const chosen = usable.concat(official).find(function (b) { return b.id === buildId; }) || usable[0];
-  if (chosen) return { id: chosen.id, name: chosen.name, pieces: chosen.pieces };
-  return { id: null, name: "Default castle", pieces: defaultCastle() };
+  if (chosen) return { id: chosen.id, name: chosen.name, pieces: chosen.pieces || [], sand: chosen.sand || null };
+  return { id: null, name: "Default castle", pieces: defaultCastle(), sand: null };
 }
 
 // The open sand spot nearest the front of the box, facing the middle.
@@ -140,13 +145,15 @@ export function startBattle(root, hud, options) {
     hillPreviewMaterial: world.hillPreviewMaterial,
     refreshSandContact: world.refreshSandContact
   });
+  pieces.importSand(castle.sand);
   pieces.importPieces(castle.pieces);
   if (castle.id && window.Sandbox && window.Sandbox.markBuildUsed) window.Sandbox.markBuildUsed(castle.id);
   if (hud.setCastle) hud.setCastle(castle.name, castle.id);
 
   // The loaded pieces, which have any details older saves lack (like bridge ladder feet).
-  const terrain = createTerrain(pieces.exportPieces());
+  const terrain = createTerrain(pieces.exportPieces(), pieces.exportSand());
   const carver = createCarver({ group: pieces.group, terrain: terrain });
+  carver.bake();
   const selfId = net ? net.selfId : "me";
   // Capture the flag (a PvP match between two teams) or survival against the bugs.
   const ctf = options && options.mode === "ctf" ? createCtf({
@@ -184,6 +191,7 @@ export function startBattle(root, hud, options) {
   // Seconds left in a capture the flag match. The host counts it down and tells the others.
   let timeLeft = MATCH_TIME;
   let clockShown = -1;
+  let halved = false;
   // Knocked out in co-op: watching until the wave is cleared.
   let down = false;
   // Debug spectator: floating camera, with a bot filling this soldier's slot.
@@ -414,6 +422,116 @@ export function startBattle(root, hud, options) {
     return p ? p.name : "Someone";
   }
 
+  // Capture the flag scoreboard: captures, takedowns, and damage for each soldier.
+  const stats = {};
+  let boardOpen = false;
+
+  function statOf(id) {
+    if (!stats[id]) stats[id] = { c: 0, t: 0, d: 0 };
+    return stats[id];
+  }
+
+  function packedStats() {
+    const p = {};
+    Object.keys(stats).forEach(function (id) {
+      const s = stats[id];
+      p[id] = [s.c, s.t, Math.round(s.d)];
+    });
+    return { p: p };
+  }
+
+  function applyStats(data) {
+    if (!data || !data.p) return;
+    Object.keys(stats).forEach(function (id) { delete stats[id]; });
+    Object.keys(data.p).forEach(function (id) {
+      const row = data.p[id];
+      if (!Array.isArray(row)) return;
+      stats[id] = { c: row[0] | 0, t: row[1] | 0, d: Number(row[2]) || 0 };
+    });
+    paintBoard();
+  }
+
+  function pushStats() {
+    paintBoard();
+    if (sim && net) send("stats", packedStats());
+  }
+
+  function noteDamage(by, amount) {
+    if (!sim || !ctf || !by || !(amount > 0)) return;
+    statOf(by).d += amount;
+    pushStats();
+  }
+
+  function noteTakedown(by, who) {
+    if (!sim || !ctf || !by || by === who) return;
+    if (ctf.teamOf(by) && ctf.teamOf(by) === ctf.teamOf(who)) return;
+    statOf(by).t += 1;
+    pushStats();
+  }
+
+  function noteCapture(by) {
+    if (!sim || !ctf || !by) return;
+    statOf(by).c += 1;
+    pushStats();
+  }
+
+  function boardName(id) {
+    if (id === selfId) {
+      try {
+        const saved = localStorage.getItem("sandbox-battle.name");
+        if (saved) return saved;
+      } catch (err) {}
+    }
+    return nameOf(id);
+  }
+
+  function paintBoard() {
+    if (!ctf || !hud.setScoreboard) return;
+    const state = ctf.state();
+    const sides = { red: [], blue: [] };
+    Object.keys(state.teams).forEach(function (id) {
+      const team = state.teams[id];
+      if (!sides[team]) return;
+      const s = statOf(id);
+      sides[team].push({
+        id: id,
+        name: boardName(id),
+        self: id === selfId,
+        captures: s.c,
+        takedowns: s.t,
+        damage: Math.round(s.d)
+      });
+    });
+    function rank(a, b) {
+      return b.captures - a.captures || b.takedowns - a.takedowns || b.damage - a.damage || a.name.localeCompare(b.name);
+    }
+    sides.red.sort(rank);
+    sides.blue.sort(rank);
+    const left = myTeam === "blue" ? "blue" : "red";
+    const right = left === "blue" ? "red" : "blue";
+    hud.setScoreboard({
+      left: { team: left, name: TEAMS[left].name, score: state.score[left], rows: sides[left] },
+      right: { team: right, name: TEAMS[right].name, score: state.score[right], rows: sides[right] }
+    });
+  }
+
+  function setBoardOpen(on) {
+    boardOpen = !!on;
+    if (hud.setScoreboardOpen) hud.setScoreboardOpen(boardOpen);
+    if (boardOpen) paintBoard();
+  }
+
+  function hideBoard() {
+    if (boardOpen) setBoardOpen(false);
+  }
+
+  function onCtfKeyUp(event) {
+    if (event.key !== "Tab" || !boardOpen) return;
+    event.preventDefault();
+    event.stopPropagation();
+    hideBoard();
+  }
+
   // In capture the flag everyone wears their team's color, and the other team
   // goes without name tags.
   function dressed(list) {
@@ -454,9 +572,11 @@ export function startBattle(root, hud, options) {
     const hit = { to: id, a: Math.round(amount * 10) / 10, by: selfId };
     if (knock) hit.k = [round(knock.x), round(knock.y), round(knock.z)];
     if (knock) setKnock(id, knock);
-    if (bots && bots.has(id)) bots.hit(id, hit.a, selfId, knock);
-    else if (sim) send("pvp", hit, id);
-    else send("pvp", hit);
+    if (bots && bots.has(id)) noteDamage(selfId, bots.hit(id, hit.a, selfId, knock));
+    else if (sim) {
+      noteDamage(selfId, hit.a);
+      send("pvp", hit, id);
+    } else send("pvp", hit);
   }
 
   // Stands in for the bugs as the weapons' targets: soldiers on the other team.
@@ -464,11 +584,14 @@ export function startBattle(root, hud, options) {
     hitTest: function (origin, direction, far) {
       const hit = teammates ? teammates.hitTest(origin, direction, far, isRival) : null;
       if (!hit) return null;
-      return { point: hit.point, distance: hit.distance, insect: { id: hit.id, color: teamColors[ctf.teamOf(hit.id)] } };
+      return { point: hit.point, distance: hit.distance, insect: { id: hit.id, color: hit.color || teamColors[ctf.teamOf(hit.id)] } };
     },
     damage: function (target, amount, direction) {
       hitPlayer(target.id, amount * PVP_SCALE, weapon === 4 ? batKnock(direction) : null);
       return "hit";
+    },
+    colorAt: function (point) {
+      return teammates ? teammates.colorAt(point) : null;
     },
     blast: function (point, radius, amount) {
       if (!teammates) return;
@@ -527,7 +650,9 @@ export function startBattle(root, hud, options) {
     if (over || !ctf || spectating || !isRival(hit.by)) return;
     if (down && !stunned) return;
     const knock = knockFromHit(hit);
+    const before = health;
     health = Math.max(0, health - (Number(hit.a) || 0));
+    if (sim) noteDamage(hit.by, before - health);
     sounds.hurt();
     player.kick(0.012, (Math.random() - 0.5) * 0.02);
     hud.setHealth(health, MAX_HEALTH);
@@ -642,6 +767,7 @@ export function startBattle(root, hud, options) {
         victimTeam: ctf.teamOf(ko.who) || ""
       });
     }
+    if (sim) noteTakedown(ko.by, ko.who);
     if (ko.by !== selfId) return;
     kills += 1;
     hud.setKills(kills, "takedowns");
@@ -650,11 +776,60 @@ export function startBattle(root, hud, options) {
 
   function showRespawn() {
     if (!hud.setDown) return;
+    if (pickingLoadout && respawnIn <= 0) {
+      hud.setDown(true, "Spawn when you finish your loadout");
+      return;
+    }
     const left = Math.max(1, Math.ceil(respawnIn));
-    hud.setDown(true, "Back at your end in " + left);
+    hud.setDown(true, pickingLoadout
+      ? "Back at your end in " + left
+      : "Back at your end in " + left + " · E for loadout");
+  }
+
+  function applyLoadout() {
+    kit = kitOf(loadLoadout());
+    if (hud.setKit) hud.setKit(kit);
+    gun.setKit(kit);
+  }
+
+  function requestDeathLoadout() {
+    if (!ctf || !down || stunned || spectating || over || pickingLoadout) return;
+    pickingLoadout = true;
+    loadoutKind = "death";
+    setLoadoutView(true);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    showRespawn();
+    if (hud.openLoadout) hud.openLoadout("death");
+  }
+
+  function requestPauseLoadout() {
+    if (over || spectating || pickingLoadout) return false;
+    pickingLoadout = true;
+    loadoutKind = "pause";
+    setLoadoutView(true);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    if (hud.openLoadout) hud.openLoadout("pause");
+    return true;
+  }
+
+  function finishDeathLoadout(apply) {
+    if (!pickingLoadout) return;
+    const kind = loadoutKind;
+    pickingLoadout = false;
+    loadoutKind = "";
+    setLoadoutView(false);
+    if (kind === "pause") {
+      if (hud.setPlaying) hud.setPlaying(false);
+      return;
+    }
+    if (apply) applyLoadout();
+    if (down && !over && respawnIn <= 0) respawn();
+    else if (down && !spectating) showRespawn();
+    if (!over) requestPlay();
   }
 
   function respawn() {
+    applyLoadout();
     spawn = ctf.spawnSpot(myTeam);
     getUp();
     health = MAX_HEALTH;
@@ -691,11 +866,14 @@ export function startBattle(root, hud, options) {
     if (bots) bots.sync(state);
     if (teammates) teammates.setRoster(roster(), selfId);
     if (hud.setScore) hud.setScore(state.score, myTeam);
+    paintBoard();
+    if (ctf.secondHalf()) beginSecondHalf();
     if (!event) return;
     const mine = event.t === myTeam;
     if (event.k === "cap") {
       if (mine) sounds.waveClear();
       else sounds.waveStart();
+      if (sim) noteCapture(event.by);
       if (spectating) hud.banner(TEAMS[event.t].name + " score!", nameOf(event.by) + " brought back " + teamFlag(otherTeam(event.t)));
       else if (event.by === selfId) hud.banner("You scored!", "+1 for the " + TEAMS[myTeam].name);
       else if (mine) hud.banner(TEAMS[myTeam].name + " score!", nameOf(event.by) + " brought back the " + TEAMS[otherTeam(myTeam)].name + "' flag");
@@ -756,8 +934,13 @@ export function startBattle(root, hud, options) {
   let digs = [];
   // The weapon slot in hand, for teammates to see.
   let weapon = 0;
+  let kit = kitOf(loadLoadout());
+  if (hud.setKit) hud.setKit(kit);
+  let pickingLoadout = false;
+  let loadoutKind = "";
 
   const gun = createArsenal({
+    kit: kit,
     camera: camera,
     scene: world.scene,
     targets: targets,
@@ -821,7 +1004,8 @@ export function startBattle(root, hud, options) {
     },
     healTarget: aimedAlly,
     onHeal: giveHeal,
-    onHealProgress: hud.setHealProgress
+    onHealProgress: hud.setHealProgress,
+    onReloadProgress: hud.setReloadProgress
   });
 
   function waveCleared(wave) {
@@ -873,7 +1057,10 @@ export function startBattle(root, hud, options) {
     if (hud.setScore) hud.setScore(ctf.state().score, myTeam);
     if (hud.setClock) hud.setClock(timeLeft);
     hud.setKills(0, "takedowns");
-    hud.banner("You're a " + teamNoun(myTeam), "Grab the " + TEAMS[otherTeam(myTeam)].name + "' flag and bring it back to your end");
+    paintBoard();
+    if (!(options && options.spectate)) {
+      hud.banner("You're a " + teamNoun(myTeam), "Grab the " + TEAMS[otherTeam(myTeam)].name + "' flag and bring it back to your end");
+    }
   }
 
   if (ctf && sim) {
@@ -908,8 +1095,11 @@ export function startBattle(root, hud, options) {
         if (knock) hit.k = [round(knock.x), round(knock.y), round(knock.z)];
         if (knock) setKnock(to, knock);
         if (to === selfId) takeHit(hit);
-        else if (bots.has(to)) bots.hit(to, hit.a, by, knock);
-        else send("pvp", hit, to);
+        else if (bots.has(to)) noteDamage(by, bots.hit(to, hit.a, by, knock));
+        else {
+          noteDamage(by, hit.a);
+          send("pvp", hit, to);
+        }
       },
       blast: function (at) {
         const point = new THREE.Vector3(at.x, at.y, at.z);
@@ -1001,9 +1191,12 @@ export function startBattle(root, hud, options) {
           if (team && team !== ctf.teamOf(hit.to)) {
             const knock = knockFromHit(hit);
             if (knock) setKnock(hit.to, knock);
-            bots.hit(hit.to, Number(hit.a) || 0, hit.by, knock);
+            noteDamage(hit.by, bots.hit(hit.to, Number(hit.a) || 0, hit.by, knock));
           }
-        } else if (sim) send("pvp", hit, hit.to);
+        } else if (sim) {
+          noteDamage(hit.by, Number(hit.a) || 0);
+          send("pvp", hit, hit.to);
+        }
       });
       on("ko", function (ko) {
         if (!ko) return;
@@ -1016,7 +1209,10 @@ export function startBattle(root, hud, options) {
         ctf.announce();
         // The holes dug so far, for someone joining partway through.
         on("craters", function (d, peerId) { send("craters", blasts, peerId); });
-        on("ctfJoin", function (d, peerId) { send("clock", timeLeft, peerId); });
+        on("ctfJoin", function (d, peerId) {
+          send("clock", timeLeft, peerId);
+          send("stats", packedStats(), peerId);
+        });
       } else {
         on("bpose", function (d) { if (d) teammates.setPose(d.i, d.q); });
         on("bact", function (d) {
@@ -1035,6 +1231,7 @@ export function startBattle(root, hud, options) {
             showClock();
           }
         });
+        on("stats", function (data) { applyStats(data); });
         on("over", function (d) {
           if (d && d.reason === "time") finishCtf(d);
         });
@@ -1236,10 +1433,8 @@ export function startBattle(root, hud, options) {
     return screenSpot(flag.topPoint(flagPoint));
   }
 
-  // Our own flag gets the big marker in our team color, unless we're carrying
-  // it or the other team has it; while we carry the enemy flag, our end does
-  // and our flag drops to an arrow. The enemy flag gets a capture marker only
-  // while it is standing and in line of sight.
+  // Objective markers: CAPTURE, ESCORT, INTERCEPT, RETURN, DEFEND.
+  // Sight rules follow each objective. Carrying the enemy flag still marks home.
   const homeSpot = new THREE.Vector3();
   const ownFlagSpot = new THREE.Vector3();
   const enemyFlagSpot = new THREE.Vector3();
@@ -1377,11 +1572,10 @@ export function startBattle(root, hud, options) {
       gun.holdFlag(debugHoldColor());
     }
     const rival = otherTeam(myTeam);
-    const ownCarrier = ctf.state().flags[myTeam].carrier;
-    const ownSeen = carried !== myTeam && !(ownCarrier && isRival(ownCarrier)) && ctf.flagPoint(myTeam, ownFlagSpot);
     const ownColor = TEAMS[myTeam].color;
+    const rivalColor = TEAMS[rival].color;
+    const flags = ctf.state().flags;
     let marker = null;
-    let arrows = [];
     let enemyMarker = null;
     if (spectating) {
       // Watchers get a permanent team marker on each flag, including while it is carried.
@@ -1402,25 +1596,51 @@ export function startBattle(root, hud, options) {
       hintText = "";
       return;
     }
+    const markers = [];
+    function addMarker(point, label, color, needSight) {
+      if (!point) return;
+      if (needSight && !inSight(point)) return;
+      const spot = colored(screenSpot(point), color);
+      spot.label = label;
+      markers.push(spot);
+    }
+    function carrierPoint(id, out) {
+      const feet = positionOf(id);
+      if (!feet) return null;
+      return out.set(feet.x, feet.y + PIECE_SIZE.figureHeight * 0.72, feet.z);
+    }
     if (carried === rival) {
-      marker = screenSpot(ctf.homePoint(myTeam, player.position.z, homeSpot));
-      marker.label = "CAPTURE";
-      if (ownSeen) {
-        arrows = [colored(screenSpot(ownFlagSpot), ownColor)];
-        arrows[0].label = "DEFEND";
+      addMarker(ctf.homePoint(myTeam, player.position.z, homeSpot), "CAPTURE", ownColor, false);
+    }
+    function markFlag(team, color) {
+      const flag = flags[team];
+      if (flag.carrier) {
+        if (flag.carrier === selfId) return;
+        const point = carrierPoint(flag.carrier, team === myTeam ? ownFlagSpot : enemyFlagSpot);
+        const ally = ctf.teamOf(flag.carrier) === myTeam;
+        addMarker(point, ally ? "ESCORT" : "INTERCEPT", color, !ally);
+        return;
       }
-    } else if (ownSeen) {
-      marker = colored(screenSpot(ownFlagSpot), ownColor);
-      marker.label = "DEFEND";
+      const point = ctf.flagPoint(team, team === myTeam ? ownFlagSpot : enemyFlagSpot);
+      if (!point) return;
+      if (ctf.upfield(team)) {
+        addMarker(point, team === myTeam ? "RETURN" : "CAPTURE", color, team !== myTeam);
+        return;
+      }
+      if (team === myTeam) {
+        addMarker(point, "DEFEND", color, false);
+        return;
+      }
+      const close = Math.hypot(flag.x - player.position.x, flag.z - player.position.z) < 0.35;
+      if (close) addMarker(point, "CAPTURE", color, true);
     }
-    const enemyFlag = ctf.state().flags[rival];
-    if (carried !== rival && !enemyFlag.carrier && ctf.flagPoint(rival, enemyFlagSpot) && inSight(enemyFlagSpot)) {
-      enemyMarker = colored(screenSpot(enemyFlagSpot), TEAMS[rival].color);
-      enemyMarker.label = "CAPTURE";
-    }
+    markFlag(myTeam, ownColor);
+    if (carried !== rival) markFlag(rival, rivalColor);
+    marker = markers[0] || null;
+    enemyMarker = markers[1] || null;
     hud.setFlagMarker(marker);
     if (hud.setEnemyMarker) hud.setEnemyMarker(enemyMarker);
-    if (hud.setTrackers) hud.setTrackers(arrows);
+    if (hud.setTrackers) hud.setTrackers(markers.slice(2));
     let text = "";
     if (active && !down && !spectating) {
       const near = carried ? "" : ctf.flagNear(player.position, myTeam);
@@ -1433,7 +1653,17 @@ export function startBattle(root, hud, options) {
   }
 
   function onCtfKey(event) {
-    if (!ctf || event.repeat) return;
+    if (!ctf) return;
+    if (event.key === "Tab") {
+      // Held Tab repeats. Swallow those too, or the browser walks focus off the match.
+      if (loadoutView || pickingLoadout) return;
+      if (!active && !boardOpen) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) setBoardOpen(true);
+      return;
+    }
+    if (event.repeat) return;
     const key = event.key.toLowerCase();
     if (key === "v") {
       if (!spectating) return;
@@ -1447,7 +1677,11 @@ export function startBattle(root, hud, options) {
       setAutocamMode(!autocamOn);
       return;
     }
-    if (down) return;
+    if (down) {
+      event.preventDefault();
+      requestDeathLoadout();
+      return;
+    }
     ctf.interact(player.position);
   }
 
@@ -1455,11 +1689,39 @@ export function startBattle(root, hud, options) {
   let frame = 0;
   let running = true;
   let active = false;
+  let loadoutView = !!(options && options.loadout);
+  const LOADOUT_FOV = 46;
+  const LOADOUT_RADIUS = 3.7;
+  const LOADOUT_HEIGHT = 2.55;
+  const LOADOUT_SPEED = 0.05;
+
+  function setLoadoutView(on) {
+    loadoutView = !!on;
+    if (loadoutView) {
+      camera.fov = LOADOUT_FOV;
+      camera.updateProjectionMatrix();
+    } else {
+      fov = BASE_FOV;
+      camera.fov = BASE_FOV;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function placeLoadoutCamera() {
+    const angle = 0.55 + clock.elapsedTime * LOADOUT_SPEED;
+    camera.position.set(
+      Math.sin(angle) * LOADOUT_RADIUS,
+      LOADOUT_HEIGHT,
+      Math.cos(angle) * LOADOUT_RADIUS * 0.88
+    );
+    camera.lookAt(0, SANDBOX.sandY + 0.08, 0);
+  }
 
   function setActive(next) {
     active = next && !over;
     player.setEnabled(active);
     gun.setEnabled(gunReady());
+    if (!active) hideBoard();
     if (over) return;
     if (hud.setPlaying) hud.setPlaying(active);
   }
@@ -1478,7 +1740,34 @@ export function startBattle(root, hud, options) {
     timeLeft = Math.max(0, timeLeft - dt);
     showClock();
     if (net && Math.ceil(timeLeft) !== before) send("clock", timeLeft);
+    if (!halved && timeLeft <= MATCH_TIME / 2) ctf.swapSides();
     if (timeLeft <= 0) finishCtf();
+  }
+
+  // Halftime: restore the castle, send everyone to the new ends, and keep the score.
+  function beginSecondHalf() {
+    if (halved || !ctf) return;
+    halved = true;
+    carver.reset();
+    blasts.length = 0;
+    digs = [];
+    if (gun.clearField) gun.clearField();
+    if (bots && bots.restartHalf) bots.restartHalf();
+    if (pickingLoadout) {
+      if (root._closeLoadout) root._closeLoadout();
+      finishDeathLoadout(false);
+    }
+    if (!spectating) {
+      spawn = ctf.spawnSpot(myTeam);
+      health = MAX_HEALTH;
+      hud.setHealth(health, MAX_HEALTH);
+      gun.rearm();
+      respawnIn = 0;
+      getUp();
+    }
+    if (hud.banner) {
+      hud.banner("Halftime", spectating ? "Teams switch sides and the map resets" : "You switch sides. Grab their flag and bring it back to your new end");
+    }
   }
 
   // Time's up: whoever has more captures wins, and a tie is a draw.
@@ -1491,6 +1780,7 @@ export function startBattle(root, hud, options) {
       winner: score.red === score.blue ? "" : score.red > score.blue ? "red" : "blue"
     };
     over = true;
+    hideBoard();
     timeLeft = 0;
     showClock();
     if (info.winner === myTeam) sounds.waveClear();
@@ -1526,10 +1816,12 @@ export function startBattle(root, hud, options) {
   }
 
   function onLockChange() {
+    if (pickingLoadout) return;
     setActive(document.pointerLockElement === canvas);
   }
 
   function onLockError() {
+    if (pickingLoadout) return;
     if (hud.setPlaying) hud.setPlaying(false, "Click Play again to grab the mouse.");
   }
 
@@ -1620,7 +1912,9 @@ export function startBattle(root, hud, options) {
   document.addEventListener("pointerlockerror", onLockError);
   window.addEventListener("mousemove", onMouseMove);
   window.addEventListener("mousedown", onPlantClick);
-  window.addEventListener("keydown", onCtfKey);
+  window.addEventListener("keydown", onCtfKey, true);
+  window.addEventListener("keyup", onCtfKeyUp, true);
+  window.addEventListener("blur", hideBoard);
   canvas.addEventListener("mousedown", onCanvasDown);
   canvas.addEventListener("contextmenu", onContextMenu);
 
@@ -1662,6 +1956,78 @@ export function startBattle(root, hud, options) {
   }
   document.addEventListener("visibilitychange", onVisibility);
 
+  const DEATH_CAM_PAD = 0.02;
+  const DEATH_CAM_BACK = 0.16;
+  const DEATH_CAM_LIFT = 0.075;
+  const DEATH_CAM_STEP = 0.006;
+  const DEATH_LIMIT_X = SANDBOX.width / 2 - DEATH_CAM_PAD;
+  const DEATH_LIMIT_Z = SANDBOX.depth / 2 - DEATH_CAM_PAD;
+  const DEATH_CEILING = 1.25;
+
+  function clampDeath(v, limit) {
+    return Math.max(-limit, Math.min(limit, v));
+  }
+
+  function deathCamFloor(x, y, z) {
+    const from = y + DEATH_CAM_PAD;
+    let h = terrain.heightAt(x, z, from);
+    h = Math.max(h, terrain.heightAt(x + DEATH_CAM_PAD, z, from));
+    h = Math.max(h, terrain.heightAt(x - DEATH_CAM_PAD, z, from));
+    h = Math.max(h, terrain.heightAt(x, z + DEATH_CAM_PAD, from));
+    h = Math.max(h, terrain.heightAt(x, z - DEATH_CAM_PAD, from));
+    return h;
+  }
+
+  function deathCamClear(x, y, z) {
+    if (Math.abs(x) > DEATH_LIMIT_X || Math.abs(z) > DEATH_LIMIT_Z) return false;
+    if (y > DEATH_CEILING) return false;
+    if (deathCamFloor(x, y, z) > y - DEATH_CAM_PAD) return false;
+    if (terrain.headroom && !terrain.headroom(x, z, y - DEATH_CAM_PAD, y + DEATH_CAM_PAD)) return false;
+    return true;
+  }
+
+  function holdDeathCamera(x, y, z) {
+    x = clampDeath(x, DEATH_LIMIT_X);
+    z = clampDeath(z, DEATH_LIMIT_Z);
+    y = Math.min(DEATH_CEILING, y);
+    const floor = deathCamFloor(x, y, z) + DEATH_CAM_PAD;
+    if (y < floor) y = Math.min(DEATH_CEILING, floor);
+    let guard = 0;
+    while (!deathCamClear(x, y, z) && y < DEATH_CEILING && guard < 80) {
+      y = Math.min(DEATH_CEILING, y + DEATH_CAM_STEP);
+      guard += 1;
+    }
+    return { x: x, y: y, z: z };
+  }
+
+  // Keep the ragdoll camera inside the sandbox, pulling in toward the body
+  // when the usual offset would leave the map or clip into sand.
+  function placeDeathCamera(corpse) {
+    const yaw = camera.rotation.y;
+    const wantX = corpse.x + Math.sin(yaw) * DEATH_CAM_BACK;
+    const wantY = corpse.y + DEATH_CAM_LIFT;
+    const wantZ = corpse.z + Math.cos(yaw) * DEATH_CAM_BACK;
+    const start = holdDeathCamera(corpse.x, corpse.y + 0.04, corpse.z);
+    let x = start.x;
+    let y = start.y;
+    let z = start.z;
+    const span = Math.hypot(wantX - start.x, wantY - start.y, wantZ - start.z);
+    const steps = Math.max(2, Math.ceil(span / 0.01));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const nx = start.x + (wantX - start.x) * t;
+      const ny = start.y + (wantY - start.y) * t;
+      const nz = start.z + (wantZ - start.z) * t;
+      if (!deathCamClear(nx, ny, nz)) break;
+      x = nx;
+      y = ny;
+      z = nz;
+    }
+    const held = holdDeathCamera(x, y, z);
+    camera.position.set(held.x, held.y, held.z);
+    camera.lookAt(corpse.x, corpse.y, corpse.z);
+  }
+
   function step(draw) {
     try {
       const dt = Math.min(clock.getDelta(), 0.05);
@@ -1669,12 +2035,14 @@ export function startBattle(root, hud, options) {
       if (spectating && autocamOn && player.wantsFly()) setAutocamMode(false);
       player.update(dt);
       if (spectating && autocamOn) autocam.update(dt, autocamSubjects());
-      const zoomFov = spectating && autocamOn ? autocam.fov() : null;
-      const wantFov = Number.isFinite(zoomFov) ? zoomFov : (player.state().running ? SPRINT_FOV : BASE_FOV);
-      fov += (wantFov - fov) * Math.min(1, dt * 8);
-      if (Math.abs(camera.fov - fov) > 0.01) {
-        camera.fov = fov;
-        camera.updateProjectionMatrix();
+      if (!loadoutView) {
+        const zoomFov = spectating && autocamOn ? autocam.fov() : null;
+        const wantFov = Number.isFinite(zoomFov) ? zoomFov : (player.state().running ? SPRINT_FOV : BASE_FOV);
+        fov += (wantFov - fov) * Math.min(1, dt * 8);
+        if (Math.abs(camera.fov - fov) > 0.01) {
+          camera.fov = fov;
+          camera.updateProjectionMatrix();
+        }
       }
       if (ctf) {
         if (down && stunned) {
@@ -1691,7 +2059,7 @@ export function startBattle(root, hud, options) {
           }
         } else if (down) {
           respawnIn -= dt;
-          if (respawnIn <= 0) respawn();
+          if (respawnIn <= 0 && !pickingLoadout) respawn();
           else if (!spectating) showRespawn();
         }
         if (active && !down && !spectating) ctf.touch(player.position, dt);
@@ -1721,17 +2089,10 @@ export function startBattle(root, hud, options) {
       if (teammates) teammates.update(dt);
       updateFootsteps(dt);
       if (ctf) recoverBots(dt);
-      if (down && !spectating && teammates) {
+      if (loadoutView) placeLoadoutCamera();
+      else if (down && !spectating && teammates) {
         const corpse = teammates.corpsePoint();
-        if (corpse) {
-          const yaw = camera.rotation.y;
-          camera.position.set(
-            corpse.x + Math.sin(yaw) * 0.16,
-            corpse.y + 0.075,
-            corpse.z + Math.cos(yaw) * 0.16
-          );
-          camera.lookAt(corpse.x, corpse.y, corpse.z);
-        }
+        if (corpse) placeDeathCamera(corpse);
       }
       flag.update(dt);
       gun.update(dt);
@@ -1742,8 +2103,8 @@ export function startBattle(root, hud, options) {
       carver.flush().forEach(function (chunk) { gun.crumble(chunk.point, chunk.count); });
       if (!draw) return;
       renderer.clear();
-      renderer.render(world.scene, camera);
-      if ((!placing || holding) && !down && !spectating && !player.state().spectating) gun.render(renderer);
+      drawToon(renderer, world.scene, camera);
+      if (!loadoutView && (!placing || holding) && !down && !spectating && !player.state().spectating) gun.render(renderer);
       if (ctf) {
         showCtf();
       } else {
@@ -1754,6 +2115,19 @@ export function startBattle(root, hud, options) {
       console.error(err);
     }
   }
+
+  // A rematch keeps watching if this soldier was already spectating.
+  if (ctf && sim && options && options.spectate) {
+    setSpectating(true);
+    const view = Number(options.spectateView);
+    if (view > 0 && view <= 3) {
+      spectateView = view;
+      applySpectateView();
+    }
+    if (options.autocam) setAutocamMode(true);
+  }
+
+  if (loadoutView) setLoadoutView(true);
 
   tick();
   onVisibility();
@@ -1774,17 +2148,10 @@ export function startBattle(root, hud, options) {
     autocam: function () { return autocamOn; },
     toggleAutocam: function () { return spectating ? setAutocamMode(!autocamOn) : false; },
     autocamShot: function () { return autocamOn ? autocam.shotName() : ""; },
-    autocamCam: function () {
-      if (!autocamOn) return null;
-      return {
-        shot: autocam.shotName(),
-        fov: camera.fov,
-        x: camera.position.x,
-        y: camera.position.y,
-        z: camera.position.z
-      };
-    },
     isOver: function () { return over; },
+    finishLoadout: finishDeathLoadout,
+    openPauseLoadout: requestPauseLoadout,
+    setLoadoutView: setLoadoutView,
     stop: function () {
       if (window.Sandbox && window.Sandbox.ambient) window.Sandbox.ambient.unlisten(camera);
       running = false;
@@ -1797,7 +2164,9 @@ export function startBattle(root, hud, options) {
       document.removeEventListener("pointerlockerror", onLockError);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mousedown", onPlantClick);
-      window.removeEventListener("keydown", onCtfKey);
+      window.removeEventListener("keydown", onCtfKey, true);
+      window.removeEventListener("keyup", onCtfKeyUp, true);
+      window.removeEventListener("blur", hideBoard);
       canvas.removeEventListener("mousedown", onCanvasDown);
       canvas.removeEventListener("contextmenu", onContextMenu);
       if (document.pointerLockElement === canvas) document.exitPointerLock();

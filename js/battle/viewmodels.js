@@ -39,6 +39,7 @@ export function createViewModels() {
   }
   const olive = mat("#56702c");
   const oliveDark = mat("#3d4f1f", { roughness: 0.55 });
+  const oliveShell = mat("#3d4f1f", { roughness: 0.55, side: THREE.DoubleSide });
   const metal = mat("#2c2f2a", { roughness: 0.4, metalness: 0.4 });
   const orange = mat("#c8792f", { roughness: 0.6 });
   const red = mat("#d8392b", { roughness: 0.45 });
@@ -118,7 +119,11 @@ export function createViewModels() {
   function rocketLauncher() {
     const g = new THREE.Group();
     part(g, tube(0.07, 0.9, 18), olive, 0, 0, -0.1, X);
-    part(g, new THREE.CylinderGeometry(0.075, 0.1, 0.12, 18, 1, true), oliveDark, 0, 0, 0.41, X);
+    // Open exhaust bell. Double-sided so the inner wall stays visible from behind.
+    part(g, new THREE.CylinderGeometry(0.075, 0.1, 0.12, 18, 1, true), oliveShell, 0, 0, 0.41, X);
+    // Fill the ring between the tube cap and the wider exhaust bell.
+    part(g, new THREE.RingGeometry(0.055, 0.102, 24), oliveShell, 0, 0, 0.352);
+    part(g, new THREE.TorusGeometry(0.078, 0.01, 8, 20), oliveDark, 0, 0, 0.47);
     part(g, new THREE.TorusGeometry(0.07, 0.012, 8, 20), oliveDark, 0, 0, -0.55);
     part(g, new THREE.TorusGeometry(0.072, 0.01, 8, 20), brass, 0, 0, -0.1);
     part(g, new THREE.BoxGeometry(0.05, 0.14, 0.07), oliveDark, 0, -0.12, -0.05, -0.25);

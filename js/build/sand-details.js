@@ -1,5 +1,14 @@
 import * as THREE from "three";
 
+// Matches SANDBOX.width / depth and the sand plane divisions.
+const SAND_W = 2.4;
+const SAND_D = 1.8;
+const SAND_COLS = 145;
+const SAND_ROWS = 109;
+const HALF_W = SAND_W / 2;
+const HALF_D = SAND_D / 2;
+const UP = new THREE.Vector3(0, 1, 0);
+
 // A shallow fan with seven fluted ridges. Its edges sink into the sand.
 function shellGeometry() {
   const geometry = new THREE.PlaneGeometry(1, 1, 42, 10);
@@ -22,7 +31,35 @@ function shellGeometry() {
   return geometry;
 }
 
-export function addSandDetails(sand, heightAt) {
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function meshHeight(sand, x, z) {
+  const positions = sand.geometry.attributes.position;
+  const fx = clamp((x + HALF_W) / SAND_W, 0, 1) * (SAND_COLS - 1);
+  const fz = clamp((z + HALF_D) / SAND_D, 0, 1) * (SAND_ROWS - 1);
+  const x0 = Math.floor(fx);
+  const z0 = Math.floor(fz);
+  const x1 = Math.min(SAND_COLS - 1, x0 + 1);
+  const z1 = Math.min(SAND_ROWS - 1, z0 + 1);
+  const tx = fx - x0;
+  const tz = fz - z0;
+  const h00 = positions.getY(z0 * SAND_COLS + x0);
+  const h10 = positions.getY(z0 * SAND_COLS + x1);
+  const h01 = positions.getY(z1 * SAND_COLS + x0);
+  const h11 = positions.getY(z1 * SAND_COLS + x1);
+  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+}
+
+function meshNormal(sand, x, z, out) {
+  const e = 0.018;
+  const dx = meshHeight(sand, x + e, z) - meshHeight(sand, x - e, z);
+  const dz = meshHeight(sand, x, z + e) - meshHeight(sand, x, z - e);
+  return out.set(-dx, 2 * e, -dz).normalize();
+}
+
+export function addSandDetails(sand) {
   // Fixed clusters keep the center clear and don't relocate when a build reopens.
   const clusters = [
     [-0.98, 0.69], [0.86, 0.71], [-0.72, -0.76], [1.04, -0.43],
@@ -35,14 +72,33 @@ export function addSandDetails(sand, heightAt) {
     new THREE.MeshStandardMaterial({ roughness: 1 }), clusters.length * stoneColors.length);
   const transform = new THREE.Object3D();
   const color = new THREE.Color();
+  const normal = new THREE.Vector3();
+  const align = new THREE.Quaternion();
+  const yawTurn = new THREE.Quaternion();
+  const placed = [];
+
   function place(mesh, index, x, z, yaw, size, tint) {
-    transform.position.set(x, heightAt(x, z), z);
-    transform.rotation.y = yaw;
-    transform.scale.setScalar(size);
-    if (mesh === pebbles) transform.scale.set(size, size * 0.54, size * 0.79);
-    transform.updateMatrix();
-    mesh.setMatrixAt(index, transform.matrix);
+    placed.push({ mesh: mesh, index: index, x: x, z: z, yaw: yaw, size: size, tint: tint });
+    seat(placed[placed.length - 1]);
     mesh.setColorAt(index, color.set(tint));
+  }
+
+  function seat(item) {
+    transform.position.set(item.x, meshHeight(sand, item.x, item.z), item.z);
+    meshNormal(sand, item.x, item.z, normal);
+    align.setFromUnitVectors(UP, normal);
+    yawTurn.setFromAxisAngle(UP, item.yaw);
+    transform.quaternion.copy(align).multiply(yawTurn);
+    transform.scale.setScalar(item.size);
+    if (item.mesh === pebbles) transform.scale.set(item.size, item.size * 0.54, item.size * 0.79);
+    transform.updateMatrix();
+    item.mesh.setMatrixAt(item.index, transform.matrix);
+  }
+
+  function update() {
+    placed.forEach(seat);
+    shells.instanceMatrix.needsUpdate = true;
+    pebbles.instanceMatrix.needsUpdate = true;
   }
 
   clusters.forEach(([x, z], i) => {
@@ -59,6 +115,10 @@ export function addSandDetails(sand, heightAt) {
   });
   for (const mesh of [shells, pebbles]) {
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     sand.add(mesh);
   }
+  sand.userData.refreshDetails = update;
+  return { update: update };
 }

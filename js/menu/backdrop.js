@@ -1,13 +1,14 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag29";
-import { createSandTools } from "../build/bucket.js?v=pk60";
-import { loadCastle } from "../battle/app.js?v=pk241";
-import { createTerrain } from "../battle/terrain.js?v=foot19";
-import { createCtf, TEAMS } from "../battle/ctf.js?v=pk48";
-import { createBots } from "../battle/bots.js?v=pk87";
-import { createRemotePlayers } from "../battle/remote-players.js?v=pk153";
-import { createArsenal } from "../battle/weapons.js?v=ctf58";
-import { STAND_TIME } from "../battle/ragdoll.js?v=rag44";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag52";
+import { drawToon } from "../build/toon.js?v=toon17";
+import { createSandTools } from "../build/bucket.js?v=pk101";
+import { loadCastle } from "../battle/app.js?v=pk315";
+import { createTerrain } from "../battle/terrain.js?v=foot61";
+import { createCtf, TEAMS } from "../battle/ctf.js?v=pk72";
+import { createBots } from "../battle/bots.js?v=pk132";
+import { createRemotePlayers } from "../battle/remote-players.js?v=pk199";
+import { createArsenal } from "../battle/weapons.js?v=ctf91";
+import { STAND_TIME } from "../battle/ragdoll.js?v=rag86";
 
 const ORBIT_RADIUS = 2.35;
 const ORBIT_HEIGHT = 1.25;
@@ -74,13 +75,14 @@ export function startBackdrop(yard) {
     hillPreviewMaterial: world.hillPreviewMaterial,
     refreshSandContact: world.refreshSandContact
   });
+  pieces.importSand(castle.sand);
   pieces.importPieces(castle.pieces);
 
   let match = null;
 
   function startMatch() {
     if (match) return;
-    const terrain = createTerrain(pieces.exportPieces());
+    const terrain = createTerrain(pieces.exportPieces(), pieces.exportSand());
     const lookTargets = world.scene.children.slice();
     const teammates = createRemotePlayers({ scene: world.scene, terrain: terrain, targets: lookTargets });
     const viewer = {
@@ -93,7 +95,13 @@ export function startBackdrop(yard) {
       scene: world.scene,
       targets: [],
       player: viewer,
-      sounds: silentSounds()
+      sounds: silentSounds(),
+      enemies: {
+        hitTest: function () { return null; },
+        damage: function () { return "hit"; },
+        blast: function () {},
+        colorAt: function (point) { return teammates.colorAt(point); }
+      }
     });
     gun.setEnabled(false);
     let bots = null;
@@ -242,7 +250,7 @@ export function startBackdrop(yard) {
       }
       match.teammates.update(dt);
     }
-    renderer.render(world.scene, camera);
+    drawToon(renderer, world.scene, camera);
     if (!shown) {
       shown = true;
       canvas.style.opacity = "1";

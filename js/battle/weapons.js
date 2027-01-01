@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { drawToon } from "../build/toon.js?v=toon17";
 import { createSounds, stereoPan } from "./sounds.js?v=foot12";
-import { createViewModels } from "./viewmodels.js?v=arsenal19";
+import { createViewModels } from "./viewmodels.js?v=arsenal21";
 import { FLAG_HOLD } from "./flag-hold.js?v=flag7";
-import { createEffects } from "./effects.js?v=mp31";
+import { createEffects } from "./effects.js?v=mp32";
 
 const RANGE = 14;
 const SWITCH_TIME = 0.32;
@@ -58,8 +59,8 @@ export const WEAPONS = [
   { id: "ray", name: "Ray gun", magSize: 20, reserve: Infinity, interval: 0.2, reload: 1.4, auto: true, spread: 0.002, kick: 0.003, dig: 0.008 },
   { id: "bat", name: "Bat", melee: true, interval: 0.7, dig: 0.011 },
   { id: "medkit", name: "Medkit", heal: true, interval: 1, amount: 20 },
-  { id: "frag", name: "Frag grenade", magSize: 1, reserve: 2, interval: 0.7, reload: 1.1, thrown: true, kick: 0.012 },
-  { id: "smoke", name: "Smoke grenade", magSize: 1, reserve: 2, interval: 0.7, reload: 1.1, thrown: true, kick: 0.008 }
+  { id: "frag", name: "Frag grenade", magSize: 1, reserve: 2, interval: 0.7, reload: 0.55, thrown: true, kick: 0.012 },
+  { id: "smoke", name: "Smoke grenade", magSize: 1, reserve: 2, interval: 0.7, reload: 0.55, thrown: true, kick: 0.008 }
 ];
 const THROW_SPEED = 0.64;
 const THROW_LIFT = 0.42;
@@ -99,6 +100,7 @@ export function createArsenal(options) {
   const healTarget = options.healTarget || function () { return null; };
   const onHeal = options.onHeal || function () {};
   const onHealProgress = options.onHealProgress || function () {};
+  const onReloadProgress = options.onReloadProgress || function () {};
 
   const view = createViewModels();
   const effects = createEffects(scene);
@@ -120,8 +122,20 @@ export function createArsenal(options) {
   const ammo = WEAPONS.map(function (w) {
     return { mag: w.magSize || 0, reserve: w.reserve || 0 };
   });
-  let current = 0;
-  let pending = 0;
+  const kit = [];
+  function setKit(ids) {
+    const next = (ids && ids.length ? ids : ["mg", "shotgun", "bat", "medkit", "frag"]).map(function (id) {
+      return WEAPONS.findIndex(function (w) { return w.id === id; });
+    }).filter(function (index) { return index >= 0; });
+    kit.length = 0;
+    (next.length ? next : [0]).forEach(function (index) { kit.push(index); });
+  }
+  setKit(options.kit);
+  function allowed(index) {
+    return kit.indexOf(index) >= 0;
+  }
+  let current = kit[0];
+  let pending = current;
   let switching = 0;
   let reloading = 0;
   let cooldown = 0;
@@ -163,6 +177,7 @@ export function createArsenal(options) {
   );
   veil.visible = false;
   veil.renderOrder = 2;
+  veil.userData.outlineOccluder = true;
   scene.add(veil);
   const ARC_BEADS = 36;
   const ARC_START = 0.2;
@@ -220,7 +235,7 @@ export function createArsenal(options) {
     setRunBlocked(true);
   }
 
-  // Shift turns 1–8 into symbols, so read the digit key itself.
+  // Shift turns 1–5 into symbols, so read the digit key itself.
   function weaponSlot(event) {
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code || "");
     if (digit) return Number(digit[1]);
@@ -574,6 +589,7 @@ export function createArsenal(options) {
     }
     group.position.set(point.x, ground, point.z);
     group.frustumCulled = false;
+    group.userData.outlineOccluder = true;
     scene.add(group);
     clouds.push({ group: group, life: SMOKE_LIFE, point: new THREE.Vector3(point.x, ground + ball, point.z) });
     sounds.thunk(loudness(point) * 0.5, stereoPan(point.x, point.z, camera));
@@ -616,6 +632,8 @@ export function createArsenal(options) {
       cloud.group.children.forEach(function (puff) {
         puff.material.opacity = 0.92 * fade;
       });
+      // Thin smoke no longer hides the sand, so outlines can come back.
+      cloud.group.userData.outlineOccluder = fade > 0.35;
       const d = camera.position.distanceTo(cloud.point);
       if (d < SMOKE_RADIUS) inside = Math.max(inside, (1 - d / SMOKE_RADIUS) * fade);
       if (cloud.life > 0) continue;
@@ -732,7 +750,8 @@ export function createArsenal(options) {
       else effects.tracer(from, end);
       if (!e[3]) return;
       const n = normal.copy(dir).negate();
-      const color = e[3] === 2 ? bugColor : w.id === "ray" ? rayColor : surfaceColor(end);
+      const body = e[3] === 2 && enemies && enemies.colorAt ? enemies.colorAt(end) : null;
+      const color = body || (e[3] === 2 ? bugColor : w.id === "ray" ? rayColor : surfaceColor(end));
       effects.impact(end, n, color, w.id === "shotgun" ? 4 : 8, 0.7);
     });
     if (w.id === "mg") sounds.shot(volume, pan);
@@ -749,6 +768,7 @@ export function createArsenal(options) {
     pumpTime = 0;
     if (w.id === "ray") sounds.charge(w.reload);
     else sounds.reload(w.reload);
+    onReloadProgress(0);
     report();
   }
 
@@ -759,15 +779,19 @@ export function createArsenal(options) {
     a.mag += take;
     a.reserve -= take;
     reloading = 0;
+    onReloadProgress(null);
     report();
   }
 
   function select(index) {
-    if (index < 0 || index >= WEAPONS.length) return;
+    if (!allowed(index)) return;
     if (index === (switching > 0 ? pending : current)) return;
     pending = index;
-    if (switching <= 0) switching = SWITCH_TIME;
+    // The gun swaps at the midpoint. A later pick has to start the swap again,
+    // or the hotbar moves on while the weapon in hand stays put.
+    if (switching <= 0 || switching <= SWITCH_TIME / 2) switching = SWITCH_TIME;
     reloading = 0;
+    onReloadProgress(null);
     swingTime = -1;
     cancelHeal();
     onSelect(index);
@@ -775,7 +799,7 @@ export function createArsenal(options) {
 
   function showModel() {
     WEAPONS.forEach(function (w, i) {
-      view.models[w.id].group.visible = !holding && i === current;
+      view.models[w.id].group.visible = !holding && i === current && allowed(i);
     });
     view.flag.group.visible = holding;
   }
@@ -786,6 +810,7 @@ export function createArsenal(options) {
     if (holding) {
       view.flag.clothMat.color.set(color);
       reloading = 0;
+      onReloadProgress(null);
       triggerHeld = false;
       cancelHeal();
       applyFlagHold();
@@ -846,17 +871,18 @@ export function createArsenal(options) {
       return;
     }
     const slot = weaponSlot(event);
-    if (slot >= 1 && slot <= WEAPONS.length) {
+    if (slot >= 1 && slot <= kit.length) {
       event.preventDefault();
-      select(slot - 1);
+      select(kit[slot - 1]);
     }
   }
 
   function onWheel(event) {
     if (!enabled || !event.deltaY) return;
     const from = switching > 0 ? pending : current;
+    const at = Math.max(0, kit.indexOf(from));
     const step = event.deltaY > 0 ? 1 : -1;
-    select((from + step + WEAPONS.length) % WEAPONS.length);
+    select(kit[(at + step + kit.length) % kit.length]);
   }
 
   window.addEventListener("mousedown", onMouseDown);
@@ -978,7 +1004,15 @@ export function createArsenal(options) {
         showModel();
         report();
       }
-      if (switching <= 0) switching = 0;
+      if (switching <= 0) {
+        switching = 0;
+        if (current !== pending) {
+          current = pending;
+          recoil = 0;
+          showModel();
+          report();
+        }
+      }
     }
 
     if (swingTime >= 0) {
@@ -1017,6 +1051,7 @@ export function createArsenal(options) {
     if (reloading > 0) {
       reloading -= dt;
       if (reloading <= 0) finishReload();
+      else onReloadProgress(Math.min(1, 1 - reloading / w.reload));
     } else if (enabled && triggerHeld && cooldown <= 0 && switching <= 0 && !w.heal) {
       if (w.melee || ammo[current].mag > 0) {
         fire();
@@ -1044,7 +1079,7 @@ export function createArsenal(options) {
     view.camera.aspect = camera.aspect;
     view.camera.updateProjectionMatrix();
     renderer.clearDepth();
-    renderer.render(view.scene, view.camera);
+    drawToon(renderer, view.scene, view.camera);
   }
 
   function setEnabled(next) {
@@ -1089,22 +1124,38 @@ export function createArsenal(options) {
     if (ownSounds) sounds.dispose();
   }
 
-  // Top the reserves back up to what each weapon starts with.
+  // Top the reserves back up to what each kit weapon starts with.
   function refill() {
-    WEAPONS.forEach(function (w, i) {
+    kit.forEach(function (i) {
+      const w = WEAPONS[i];
       if (!w.melee && !w.heal) ammo[i].reserve = Math.max(ammo[i].reserve, w.reserve);
     });
     report();
   }
 
-  // Back to a fresh loadout: every magazine full and the reserves topped up.
+  function applyKit(ids) {
+    setKit(ids);
+    reloading = 0;
+    onReloadProgress(null);
+    switching = 0;
+    cooldown = 0;
+    current = kit[0];
+    pending = current;
+    showModel();
+    rearm();
+    onSelect(current);
+  }
+
+  // Back to a fresh kit: every magazine full and the reserves topped up.
   function rearm() {
-    WEAPONS.forEach(function (w, i) {
+    kit.forEach(function (i) {
+      const w = WEAPONS[i];
       if (w.melee || w.heal) return;
       ammo[i].mag = w.magSize;
       ammo[i].reserve = Math.max(ammo[i].reserve, w.reserve);
     });
     reloading = 0;
+    onReloadProgress(null);
     cooldown = 0;
     report();
   }
@@ -1114,13 +1165,26 @@ export function createArsenal(options) {
   onSelect(current);
 
   return {
-    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill, rearm: rearm, holdFlag: holdFlag,
+    update: update, render: render, setEnabled: setEnabled, dispose: dispose, refill: refill, rearm: rearm, setKit: applyKit, holdFlag: holdFlag,
     blastEffects: blastEffects, remoteShot: remoteShot, crumble: crumble,
     remoteSmoke: function (point) { popSmoke(point, false); },
     smokeClouds: function () {
       return clouds.map(function (cloud) {
         return { x: cloud.point.x, y: cloud.point.y, z: cloud.point.z, r: SMOKE_RADIUS };
       });
+    },
+    // Halftime: drop leftover shots, grenades, smoke, and bullet marks.
+    clearField: function () {
+      rockets.forEach(function (rocket) { scene.remove(rocket.mesh); });
+      rockets.length = 0;
+      grenades.forEach(function (nade) { scene.remove(nade.mesh); });
+      grenades.length = 0;
+      clouds.forEach(function (cloud) {
+        cloud.group.children.forEach(function (puff) { puff.material.dispose(); });
+        scene.remove(cloud.group);
+      });
+      clouds.length = 0;
+      effects.clearAllMarks();
     }
   };
 }

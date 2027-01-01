@@ -1,4 +1,4 @@
-import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp31";
+import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp32";
 import {
   flagHoldSnapshot, setFlagHold, resetFlagHold, setDebugHold, debugHoldColor,
   debugTeamInfo, setDebugTeamSize, debugSpectateInfo, setDebugSpectate
@@ -7,6 +7,8 @@ import {
   SFX_BUSES, SFX_FOOT_MATERIALS, SFX_FOOT_MAX, SFX_FOOT_SELF, sfxMixSnapshot, setSfxMix, resetSfxMix
 } from "../battle/sfx-mix.js?v=sfx5";
 import { createSounds } from "../battle/sounds.js?v=foot12";
+import { toonShadingOn, toonThreeOn, toonOutlinesOn, toonOutlinePlayersOn, toonOutlinePiecesOn, toonCut, toonCut2, toonInk, toonOutlineOpacity, setToonShading, setToonThreeShading, setToonOutlines, setToonOutlinePlayers, setToonOutlinePieces, setToonCut, setToonCut2, setToonInk, setToonOutlineOpacity } from "./toon.js?v=toon17";
+import { grassVisible, setGrassVisible } from "./grass.js?v=grass2";
 
 const FLAG_SLIDERS = [
   { key: "x", label: "Position X", min: -0.8, max: 0.8, step: 0.005 },
@@ -50,6 +52,8 @@ function build() {
   panel.className = "sand-debug";
   panel.hidden = true;
   panel.innerHTML = '<div class="sand-debug-head"><strong>Debug</strong><span>` to close</span></div>';
+  buildDisplaySection();
+  buildToonSection();
   buildAmbientSection();
   buildSfxSection();
   buildFlagSection();
@@ -213,6 +217,106 @@ function addAmbientRow(section, name, label, fallback) {
   });
   section.appendChild(row);
   return { name: name, input: input, output: output, fallback: fallback };
+}
+
+function buildDisplaySection() {
+  const section = document.createElement("section");
+  section.innerHTML = "<h3>Display</h3><p class=\"sand-debug-note\">Grass draws the yard blades around the sandbox. Turn it off to compare FPS.</p>";
+  panel._grass = addToonToggle(section, "Grass", function (on) { setGrassVisible(on); });
+  panel.appendChild(section);
+}
+
+function syncDisplay() {
+  if (!panel || !panel._grass) return;
+  panel._grass.checked = grassVisible();
+}
+
+function buildToonSection() {
+  const section = document.createElement("section");
+  section.innerHTML = "<h3>Toon</h3><p class=\"sand-debug-note\">Two-tone and three-tone use smooth lighting and keep sand grain color. Outlines mark boundaries where loose sand is in front. Sand-only outlines use the cheaper pass. Player and piece outlines can be turned on separately.</p>";
+  panel._toonShade = addToonToggle(section, "Two-tone shading", function (on) { setToonShading(on); syncToon(); });
+  panel._toonThree = addToonToggle(section, "Three-tone shading", function (on) { setToonThreeShading(on); syncToon(); });
+  panel._toonOutline = addToonToggle(section, "Outline pass", function (on) { setToonOutlines(on); });
+  panel._toonOutlinePlayers = addToonToggle(section, "Outline players", function (on) { setToonOutlinePlayers(on); });
+  panel._toonOutlinePieces = addToonToggle(section, "Outline building pieces", function (on) { setToonOutlinePieces(on); });
+  const cutRow = document.createElement("label");
+  cutRow.className = "sand-debug-row";
+  cutRow.innerHTML = '<span>Threshold</span><input type="range" min="0" max="2.5" step="0.01"><output></output>';
+  panel._toonCut = cutRow.querySelector("input");
+  panel._toonCutOut = cutRow.querySelector("output");
+  panel._toonCut.addEventListener("input", function () {
+    setToonCut(Number(panel._toonCut.value));
+    panel._toonCutOut.textContent = format(panel._toonCut.value, 0.01);
+  });
+  section.appendChild(cutRow);
+  const cut2Row = document.createElement("label");
+  cut2Row.className = "sand-debug-row";
+  cut2Row.innerHTML = '<span>Shadow threshold</span><input type="range" min="0" max="2.5" step="0.01"><output></output>';
+  panel._toonCut2 = cut2Row.querySelector("input");
+  panel._toonCut2Out = cut2Row.querySelector("output");
+  panel._toonCut2.addEventListener("input", function () {
+    setToonCut2(Number(panel._toonCut2.value));
+    panel._toonCut2Out.textContent = format(panel._toonCut2.value, 0.01);
+  });
+  section.appendChild(cut2Row);
+  const inkRow = document.createElement("label");
+  inkRow.className = "sand-debug-row";
+  inkRow.innerHTML = '<span>Outline color</span><input type="color"><output></output>';
+  panel._toonInk = inkRow.querySelector("input");
+  panel._toonInkOut = inkRow.querySelector("output");
+  panel._toonInk.addEventListener("input", function () {
+    setToonInk(panel._toonInk.value);
+    panel._toonInkOut.textContent = panel._toonInk.value;
+  });
+  section.appendChild(inkRow);
+  const opacityRow = document.createElement("label");
+  opacityRow.className = "sand-debug-row";
+  opacityRow.innerHTML = '<span>Outline opacity</span><input type="range" min="0" max="1" step="0.01"><output></output>';
+  panel._toonOpacity = opacityRow.querySelector("input");
+  panel._toonOpacityOut = opacityRow.querySelector("output");
+  panel._toonOpacity.addEventListener("input", function () {
+    setToonOutlineOpacity(Number(panel._toonOpacity.value));
+    panel._toonOpacityOut.textContent = format(panel._toonOpacity.value, 0.01);
+  });
+  section.appendChild(opacityRow);
+  panel.appendChild(section);
+}
+
+function addToonToggle(section, label, onChange) {
+  const row = document.createElement("label");
+  row.className = "sand-debug-row sand-debug-check";
+  row.innerHTML = "<span>" + label + '</span><input type="checkbox"><output></output>';
+  const input = row.querySelector("input");
+  input.addEventListener("change", function () {
+    onChange(input.checked);
+  });
+  section.appendChild(row);
+  return input;
+}
+
+function syncToon() {
+  if (!panel || !panel._toonShade) return;
+  panel._toonShade.checked = toonShadingOn();
+  if (panel._toonThree) panel._toonThree.checked = toonThreeOn();
+  panel._toonOutline.checked = toonOutlinesOn();
+  if (panel._toonOutlinePlayers) panel._toonOutlinePlayers.checked = toonOutlinePlayersOn();
+  if (panel._toonOutlinePieces) panel._toonOutlinePieces.checked = toonOutlinePiecesOn();
+  if (panel._toonCut) {
+    panel._toonCut.value = toonCut();
+    panel._toonCutOut.textContent = format(toonCut(), 0.01);
+  }
+  if (panel._toonCut2) {
+    panel._toonCut2.value = toonCut2();
+    panel._toonCut2Out.textContent = format(toonCut2(), 0.01);
+  }
+  if (panel._toonInk) {
+    panel._toonInk.value = toonInk();
+    panel._toonInkOut.textContent = toonInk();
+  }
+  if (panel._toonOpacity) {
+    panel._toonOpacity.value = toonOutlineOpacity();
+    panel._toonOpacityOut.textContent = format(toonOutlineOpacity(), 0.01);
+  }
 }
 
 function buildAmbientSection() {
@@ -507,6 +611,8 @@ function sync() {
     entry.input.value = value;
     entry.output.textContent = entry.key === "color" ? value : format(value, entry.step);
   });
+  syncDisplay();
+  syncToon();
   syncAmbient();
   syncSfx();
   syncFlag();

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { stickGeometry, woodGrain, STICK_WIDTH, STICK_THICKNESS } from "./fence.js?v=mp31";
 
 // A footbridge spanning local z from -length/2 to +length/2. `y0` and `y1` are
@@ -27,7 +28,6 @@ export const BRIDGE = {
   legacyLength: 0.26
 };
 
-const BASE_LENGTH = 0.06;
 const TINTS = ["#f4bd7d", "#ebb074", "#ffd096", "#f6c182"];
 const DARK = "#ca854b";
 const PILLAR = "#b9773f";
@@ -90,8 +90,8 @@ export function bridgeSupports(span) {
 }
 
 export function createBridgeModel(inset) {
-  const geometry = stickGeometry(BASE_LENGTH);
-  const material = new THREE.MeshStandardMaterial({ map: woodGrain(), roughness: 0.86 });
+  const geos = new Map();
+  const material = new THREE.MeshStandardMaterial({ map: woodGrain(), roughness: 0.86, vertexColors: true });
   const previewMaterial = material.clone();
   previewMaterial.setValues({ transparent: true, opacity: 0.55, depthWrite: false });
   const blockedMaterial = previewMaterial.clone();
@@ -106,21 +106,48 @@ export function createBridgeModel(inset) {
   const t = new THREE.Vector3();
   const n = new THREE.Vector3();
 
+  function geometryFor(height) {
+    const key = height.toFixed(5);
+    let geo = geos.get(key);
+    if (!geo) {
+      geo = stickGeometry(height);
+      geos.set(key, geo);
+    }
+    return geo;
+  }
+
+  function paint(geo, color) {
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
+
   function build(span, wood) {
-    const sticks = [];
+    const parts = [];
     const length = span.length;
     const half = length / 2;
     const deck = (z) => inset + bridgeDeck(span, z);
     const slope = (z) => (bridgeDeck(span, z + 0.0005) - bridgeDeck(span, z - 0.0005)) / 0.001;
 
-    // One stick: long side along `long`, flat face toward `face`.
-    function addStick(x, y, z, long, face, size, widthScale, color) {
+    // One stick: long side along `long`, flat face toward `face`. Geometry is
+    // built at the stick's real length so the rounded ends stay circular.
+    function addStick(x, y, z, long, face, size, widthScale, tint) {
+      const height = Math.max(size, STICK_WIDTH + 0.0008);
+      const geo = geometryFor(height).clone();
+      const color = new THREE.Color(tint);
       yAxis.copy(long).normalize();
       zAxis.copy(face).normalize();
       xAxis.crossVectors(yAxis, zAxis);
-      const m = new THREE.Matrix4().makeBasis(xAxis.multiplyScalar(widthScale), yAxis.multiplyScalar(size / BASE_LENGTH), zAxis);
+      const m = new THREE.Matrix4().makeBasis(xAxis.multiplyScalar(widthScale), yAxis.multiplyScalar(size / height), zAxis);
       m.setPosition(x, y, z);
-      sticks.push({ matrix: m, color: new THREE.Color(color) });
+      geo.applyMatrix4(m);
+      paint(geo, color);
+      parts.push(geo);
     }
 
     // Deck planks laid across, spaced evenly along the run.
@@ -156,13 +183,16 @@ export function createBridgeModel(inset) {
       }
     }
 
-    // Pillars: two crossed sticks each, from below the sand up past the handrail.
+    // Pillars: two sticks flat against each other, from twice as far below the sand up past the handrail.
     bridgeSupports(span).forEach(function (z) {
       const top = deck(z) + BRIDGE.rail + STICK_WIDTH * 0.4;
+      const size = top * 2;
+      const mid = top - size / 2;
+      const pair = STICK_THICKNESS / 2;
       for (let side = -1; side <= 1; side += 2) {
         const x = side * (BRIDGE.width / 2 + 0.0015);
-        addStick(x, top / 2, z, up, across, top, 1, PILLAR);
-        addStick(x, top / 2, z, up, along, top, 0.9, PILLAR);
+        addStick(x - pair, mid, z, up, across, size, 1, PILLAR);
+        addStick(x + pair, mid, z, up, across, size, 1, PILLAR);
       }
     });
 
@@ -182,12 +212,12 @@ export function createBridgeModel(inset) {
       }
     });
 
-    const mesh = new THREE.InstancedMesh(geometry, wood, sticks.length);
-    sticks.forEach(function (entry, i) {
-      mesh.setMatrixAt(i, entry.matrix);
-      mesh.setColorAt(i, entry.color);
-    });
-    mesh.computeBoundingSphere();
+    const geometry = mergeGeometries(parts, false);
+    parts.forEach(function (geo) { geo.dispose(); });
+    if (!geometry) throw new Error("bridge sticks failed to merge");
+    geometry.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geometry, wood);
+    mesh.dispose = function () { geometry.dispose(); };
     return mesh;
   }
 
@@ -201,7 +231,7 @@ export function createBridgeModel(inset) {
       return mesh;
     },
     dispose() {
-      geometry.dispose();
+      geos.forEach(function (geo) { geo.dispose(); });
       material.map.dispose();
       material.dispose();
       previewMaterial.dispose();

@@ -1,5 +1,5 @@
-import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
-import { SANDBOX } from "../build/sandbox.js?v=flag29";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
+import { SANDBOX } from "../build/sandbox.js?v=flag52";
 
 // The soldier is the same size as the NPC figure, so everything is toy scale.
 const EYE = PIECE_SIZE.figureHeight * 0.86;
@@ -245,7 +245,7 @@ export function createPlayer(camera, terrain, spawn, input) {
     // Keep climbing until the feet clear the top, then the next step lands on it.
     const ahead = footprint(pos.x + fx * 0.006, pos.z + fz * 0.006, pos.y) - pos.y;
     if (forward > 0 && (climbing ? ahead > -LIP : ahead > MAX_SLOPE * 0.006 + 0.003)) {
-      climbing = true;
+      climbing = !terrain.canClimb || terrain.canClimb(pos.x, pos.z, pos.y);
     } else {
       climbing = false;
     }

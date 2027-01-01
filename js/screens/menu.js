@@ -5,7 +5,7 @@
   var backdrop = null;
   var backdropId = 0;
   var clockTimer = 0;
-  var SELECTABLE = ".home-tile, .home-room, .room-join-cancel, .room-join-input, .room-join-go, .party-pill, .party-arrow, .party-start, .castle-pick, .home-back, .home-panel .build-back, .coop-copy, .coop-leave, .char-swatch, .char-spin, .mode-pick, .play-pick, .battle-play, .home-chip";
+  var SELECTABLE = ".home-tile, .home-room, .room-join-cancel, .room-join-input, .room-join-go, .party-pill, .party-arrow, .party-start, .castle-pick, .home-back, .home-panel .build-back, .coop-copy, .coop-leave, .char-swatch, .char-pick-arrow, .char-spin, .mode-pick, .play-pick, .battle-play, .home-chip";
   var NAME_KEY = "sandbox-battle.name";
 
   // Why a co-op room closed, shown wherever the player ends up.
@@ -101,7 +101,7 @@
       '<nav class="home-tiles" aria-label="Game menu">' +
       tile("battle", "data-open-battle", ICON_BATTLE, "Mode", "Battle", "Survive the waves in your castle", "1") +
       tile("build", "data-open-build", ICON_BUILD, "Mode", "Build", "Stamp towers with the bucket", "2") +
-      tile("character", "data-open-character", ICON_CHARACTER, "Profile", "Character", "Your name and colors", "3") +
+      tile("character", "data-open-character", ICON_CHARACTER, "Profile", "Character", "Your name and look", "3") +
       tile("small", "data-open-help", ICON_HELP, "", "How to play", "", "?") +
       "</nav>" +
       "</div>" +
@@ -111,8 +111,13 @@
       '  <label class="char-field"><span class="char-label">Name</span>' +
       '    <input type="text" data-char-name maxlength="16" placeholder="Soldier" autocomplete="off" spellcheck="false">' +
       "  </label>" +
+      '  <div class="char-pick" data-char-pick>' +
+      '    <button type="button" class="char-pick-arrow" data-char-prev aria-label="Previous character">‹</button>' +
+      '    <p class="char-pick-name" data-char-body>Classic</p>' +
+      '    <button type="button" class="char-pick-arrow" data-char-next aria-label="Next character">›</button>' +
+      "  </div>" +
       '  <div class="char-colors" data-char-colors></div>' +
-      '  <div class="char-actions">' +
+      '  <div class="char-actions" data-char-colors-actions>' +
       '    <button type="button" class="build-back" data-char-random>Randomize</button>' +
       '    <button type="button" class="build-back" data-char-reset>Reset colors</button>' +
       "  </div>" +
@@ -590,7 +595,7 @@
 
     var id = ++backdropId;
     var yard = root.classList.contains("home") ? root : root.querySelector(".home");
-    import("../menu/backdrop.js?v=pk112").then(function (mod) {
+    import("../menu/backdrop.js?v=pk186").then(function (mod) {
       if (id !== backdropId || !yard) return;
       backdrop = mod.startBackdrop(yard);
     }).catch(function (err) {
@@ -654,6 +659,8 @@
     var nameNode = root.querySelector("[data-home-name]");
     var avatarNode = root.querySelector(".home-avatar");
     var rows = root.querySelector("[data-char-colors]");
+    var colorActions = root.querySelector("[data-char-colors-actions]");
+    var bodyName = root.querySelector("[data-char-body]");
     var stage = root.querySelector("[data-char-stage]");
     var looks = null;
     var look = null;
@@ -688,11 +695,12 @@
       event.stopPropagation();
     });
 
-    var ready = import("../look.js?v=look8").then(function (mod) {
+    var ready = import("../look.js?v=look9").then(function (mod) {
       looks = mod;
       look = mod.loadLook();
       paintChip();
       build();
+      refreshBody();
       return mod;
     });
 
@@ -795,6 +803,33 @@
         var on = look[swatches[i].getAttribute("data-part")] === swatches[i].getAttribute("data-color");
         swatches[i].setAttribute("aria-checked", on ? "true" : "false");
       }
+      refreshBody();
+    }
+
+    function bodyIndex() {
+      var id = look && look.body ? look.body : "classic";
+      var list = looks ? looks.CHARACTERS : [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) return i;
+      }
+      return 0;
+    }
+
+    function refreshBody() {
+      if (!looks || !look) return;
+      var list = looks.CHARACTERS;
+      var pick = list[bodyIndex()] || list[0];
+      bodyName.textContent = pick.label;
+      var classic = pick.id === "classic";
+      rows.hidden = !classic;
+      colorActions.hidden = !classic;
+    }
+
+    function pickBody(delta) {
+      if (!looks || !look) return;
+      var list = looks.CHARACTERS;
+      var i = (bodyIndex() + delta + list.length) % list.length;
+      apply(Object.assign({}, look, { body: list[i].id }));
     }
 
     function apply(next) {
@@ -804,11 +839,17 @@
       paint();
     }
 
+    root.querySelector("[data-char-prev]").addEventListener("click", function () {
+      pickBody(-1);
+    });
+    root.querySelector("[data-char-next]").addEventListener("click", function () {
+      pickBody(1);
+    });
     root.querySelector("[data-char-random]").addEventListener("click", function () {
-      if (looks) apply(Object.assign(looks.randomLook(), { gun: look.gun }));
+      if (looks) apply(Object.assign(looks.randomLook(), { gun: look.gun, body: look.body }));
     });
     root.querySelector("[data-char-reset]").addEventListener("click", function () {
-      if (looks) apply(Object.assign({}, looks.DEFAULT_LOOK, { gun: look.gun, hat: look.hat }));
+      if (looks) apply(Object.assign({}, looks.DEFAULT_LOOK, { gun: look.gun, hat: look.hat, body: look.body }));
     });
     // The avatar stands beside the main menu, glancing toward it, and turns
     // slowly on the character screen.
@@ -881,7 +922,7 @@
       if (preview || loading) return;
       loading = true;
       ready.then(function () {
-        return import("../menu/avatar-preview.js?v=look106");
+        return import("../menu/avatar-preview.js?v=look137");
       }).then(function (mod) {
         loading = false;
         if (isOpen && !preview) {
@@ -1084,7 +1125,7 @@
     var playPicks = root.querySelectorAll("[data-play]");
 
     var builds = (Sandbox.listBuilds ? Sandbox.listBuilds() : []).filter(function (b) {
-      return Array.isArray(b.pieces) && b.pieces.length;
+      return (Array.isArray(b.pieces) && b.pieces.length) || (Array.isArray(b.sand) && b.sand.some(function (h) { return Math.abs(h) > 0.0005; }));
     });
     var official = Sandbox.officialMaps || [];
     var own = builds.length ? builds : [{ id: "", name: "Default castle", pieces: [] }];
@@ -1162,7 +1203,7 @@
       if (!net || !net.isHost || starting) return;
       starting = true;
       sync();
-      import("../battle/app.js?v=pk241").then(function (mod) {
+      import("../battle/app.js?v=pk315").then(function (mod) {
         starting = false;
         sync();
         if (!net) return;
@@ -1172,6 +1213,7 @@
           id: castle.id,
           name: castle.name,
           pieces: castle.pieces,
+          sand: castle.sand,
           mode: mode,
           teams: mode === "ctf" ? mod.assignTeams(net.players().map(function (p) { return p.id; })) : null
         });
@@ -1281,7 +1323,7 @@
     }
 
     function loadSession() {
-      return import("../net/session.js?v=ctf9");
+      return import("../net/session.js?v=ctf11");
     }
 
     function host() {

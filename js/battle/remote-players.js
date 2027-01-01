@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { npcParts, createWornHat } from "../build/npc.js?v=look61";
-import { cleanLook } from "../look.js?v=look8";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
-import { createViewModels } from "./viewmodels.js?v=arsenal19";
-import { createFlagModel } from "./flag.js?v=pk42";
-import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag44";
+import { npcParts, createWornHat } from "../build/npc.js?v=look65";
+import { cleanLook } from "../look.js?v=look9";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
+import { createViewModels } from "./viewmodels.js?v=arsenal21";
+import { createFlagModel } from "./flag.js?v=pk65";
+import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag86";
 
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
@@ -207,8 +207,10 @@ export function createRemotePlayers(options) {
   function create(id) {
     const info = roster.get(id) || { name: "Soldier", color: "#888888" };
     // Players from before custom looks wear their slot color.
-    const parts = npcParts(info.look ? cleanLook(info.look) : { shirt: info.color });
+    const worn = info.look ? cleanLook(info.look) : { shirt: info.color, hat: "cap", cap: info.color };
+    const parts = npcParts(worn);
     const group = new THREE.Group();
+    group.userData.outlinePlayer = true;
     // Tip over first, then turn: a downed soldier lies along the way they faced.
     const body = new THREE.Group();
     body.rotation.order = "YXZ";
@@ -228,7 +230,7 @@ export function createRemotePlayers(options) {
     torso.add(pelvis);
     hips.add(torso);
     const head = joint(torso, "head", parts, PIVOTS.torso);
-    const hat = info.look ? createWornHat(cleanLook(info.look)) : null;
+    const hat = createWornHat(worn);
     if (hat) {
       hat.position.y = -NECK_Y;
       head.add(hat);
@@ -239,6 +241,10 @@ export function createRemotePlayers(options) {
     const legR = joint(hips, "legR", parts, PIVOTS.torso);
     legL.rotation.order = "YXZ";
     legR.rotation.order = "YXZ";
+    // Ragdolls detach these parts from the group, so each one keeps the player outline tag.
+    [head, armL, armR, torso, legL, legR].forEach(function (part) {
+      part.userData.outlinePlayer = true;
+    });
 
     const items = ITEMS.map(function (key) {
       const holder = new THREE.Group();
@@ -841,6 +847,105 @@ export function createRemotePlayers(options) {
   // The nearest soldier along a ray who can still be hit and passes the filter (by id).
   // Living ragdolls stay hittable; bodies that are already out do not.
   const ray = new THREE.Raycaster();
+  const tint = new THREE.Color();
+  const bodyMatrix = new THREE.Matrix4();
+  const bodyPoint = new THREE.Vector3();
+
+  function addBodyTargets(avatar, targets) {
+    function add(node) {
+      if (!node) return;
+      if (node.isInstancedMesh) {
+        targets.push(node);
+        return;
+      }
+      for (let i = 0; i < node.children.length; i++) {
+        if (node.children[i].isInstancedMesh) targets.push(node.children[i]);
+      }
+    }
+    add(avatar.torso);
+    add(avatar.pelvis);
+    add(avatar.head);
+    add(avatar.armL);
+    add(avatar.armR);
+    add(avatar.legL);
+    add(avatar.legR);
+    if (avatar.hat) targets.push(avatar.hat);
+  }
+
+  function poseBody(avatar) {
+    const pose = latestPose(avatar);
+    if (pose && pose[6] && avatar.ragdoll && !avatar.ragdoll.stand) {
+      avatar.ragdoll.parts.forEach(function (part) { part.updateMatrixWorld(true); });
+      return;
+    }
+    avatar.group.updateMatrixWorld(true);
+  }
+
+  function colorFromHit(hit) {
+    if (hit.object.isInstancedMesh && hit.instanceId != null && hit.object.instanceColor) {
+      hit.object.getColorAt(hit.instanceId, tint);
+      return tint;
+    }
+    const mat = hit.object.material;
+    if (mat && mat.color) {
+      tint.copy(mat.color);
+      return tint;
+    }
+    return null;
+  }
+
+  // Color of the body ellipsoid or hat the ray actually struck.
+  function bodyHitColor(avatar, origin, direction, far) {
+    const targets = [];
+    poseBody(avatar);
+    addBodyTargets(avatar, targets);
+    if (!targets.length) return null;
+    ray.set(origin, direction);
+    ray.far = far;
+    const hits = ray.intersectObjects(targets, true);
+    for (let i = 0; i < hits.length; i++) {
+      const color = colorFromHit(hits[i]);
+      if (color) return color;
+    }
+    return null;
+  }
+
+  // When a shot only grazes the hit box, use the nearest body part to that point.
+  function nearestBodyColor(avatar, point) {
+    const targets = [];
+    let best = Infinity;
+    let found = false;
+    poseBody(avatar);
+    addBodyTargets(avatar, targets);
+    targets.forEach(function (node) {
+      node.updateMatrixWorld(true);
+      if (node.isInstancedMesh) {
+        for (let i = 0; i < node.count; i++) {
+          node.getMatrixAt(i, bodyMatrix);
+          bodyPoint.setFromMatrixPosition(bodyMatrix).applyMatrix4(node.matrixWorld);
+          const d = bodyPoint.distanceToSquared(point);
+          if (d < best) {
+            best = d;
+            node.getColorAt(i, tint);
+            found = true;
+          }
+        }
+        return;
+      }
+      node.traverse(function (mesh) {
+        if (!mesh.isMesh || !mesh.material || !mesh.material.color) return;
+        mesh.getWorldPosition(bodyPoint);
+        const d = bodyPoint.distanceToSquared(point);
+        if (d < best) {
+          best = d;
+          tint.copy(mesh.material.color);
+          found = true;
+        }
+      });
+    });
+    return found ? tint : null;
+  }
+
   function hitTest(origin, direction, far, filter) {
     const targets = [];
     avatars.forEach(function (avatar) {
@@ -863,9 +968,36 @@ export function createRemotePlayers(options) {
     const hits = ray.intersectObjects(targets, true);
     for (let i = 0; i < hits.length; i++) {
       const avatar = ownerOf(hits[i].object);
-      if (avatar) return { point: hits[i].point, distance: hits[i].distance, id: avatar.id };
+      if (!avatar) continue;
+      const color = bodyHitColor(avatar, origin, direction, far) || nearestBodyColor(avatar, hits[i].point);
+      return { point: hits[i].point, distance: hits[i].distance, id: avatar.id, color: color ? color.clone() : null };
     }
     return null;
+  }
+
+  // Body-part color at a world point, for a shot that already landed on a soldier.
+  function colorAt(point) {
+    let best = null;
+    let bestD = PIECE_SIZE.figureHeight * 0.85;
+    avatars.forEach(function (avatar) {
+      if (!avatar.group.visible) return;
+      const pose = latestPose(avatar);
+      if (!pose || corpsePose(pose)) return;
+      let x = avatar.group.position.x;
+      let y = avatar.group.position.y + PIECE_SIZE.figureHeight * 0.5;
+      let z = avatar.group.position.z;
+      if (pose[6] && avatar.ragdoll) {
+        x = avatar.ragdoll.pts.pelvis.x;
+        y = avatar.ragdoll.pts.pelvis.y;
+        z = avatar.ragdoll.pts.pelvis.z;
+      }
+      const d = Math.hypot(point.x - x, point.y - y, point.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = avatar;
+      }
+    });
+    return best ? nearestBodyColor(best, point) : null;
   }
 
   function count() {
@@ -920,6 +1052,6 @@ export function createRemotePlayers(options) {
 
   return {
     setRoster: setRoster, setPose: setPose, setCorpse: setCorpse, setKnock: setKnock, spot: spotOf, corpsePoint: corpsePoint, ragdollState: ragdollState, update: update, fired: fired,
-    count: count, positions: positions, hitTest: hitTest, dispose: dispose
+    count: count, positions: positions, hitTest: hitTest, colorAt: colorAt, dispose: dispose
   };
 }

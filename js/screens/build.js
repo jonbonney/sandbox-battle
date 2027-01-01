@@ -103,7 +103,7 @@
       function onDownload() {
         if (!root._build) return;
         var map = root._build.exportMap();
-        Sandbox.downloadText(Sandbox.mapFilename(map.name), Sandbox.mapText(map.name, map.pieces));
+        Sandbox.downloadText(Sandbox.mapFilename(map.name), Sandbox.mapText(map.name, map.pieces, map.sand));
         showStatus("Map downloaded");
       }
 
@@ -125,7 +125,7 @@
         unbindSfx();
       };
 
-      import("../build/app.js?v=pk62").then(function (mod) {
+      import("../build/app.js?v=pk103").then(function (mod) {
         if (id !== loadId) return;
         root._build = mod.startBuild(root);
         if (menu && !menu.hidden) root._build.setPaused(true);

@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { SANDBOX, sandHeight } from "./sandbox.js?v=flag29";
+import { SANDBOX, sandHeight } from "./sandbox.js?v=flag52";
+import { BRUSH_RADIUS, BRUSH_MIN, BRUSH_MAX, BRUSH_STEP, createSandSculpt } from "./sculpt.js?v=sculpt25";
 import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
-import { createNpcModel } from "./npc.js?v=rig9";
+import { createNpcModel } from "./npc.js?v=rig13";
 import { createHutModel, HUT } from "./hut.js?v=mp31";
-import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=mp31";
-import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk24";
+import { createBridgeModel, bridgeSpan, BRIDGE } from "./bridge.js?v=bridge4";
+import { createBoxModels, boxFootprint, BOX_TYPES } from "./box-pieces.js?v=pk32";
 
 const TOWER_RADIUS = 0.138;
 const TOWER_H = 0.15;
@@ -16,6 +17,8 @@ const WALL_RADIUS = 0.082;
 const WALL_H = 0.1;
 const WALL_FILLET = 0.006;
 const SAND_INSET = 0.012;
+// Extra skirt below the old base so dug sand does not leave the piece hanging.
+const BASE_DROP = 0.07;
 const FIGURE_HEIGHT = (WALL_H - SAND_INSET) / 2;
 const RAMP_W = 0.16;
 const RAMP_L = 0.28;
@@ -33,6 +36,7 @@ const CLIFF_SLOPE = 1.5;
 
 export const PIECE_SIZE = {
   sandInset: SAND_INSET,
+  baseDrop: BASE_DROP,
   towerRadius: TOWER_RADIUS,
   towerTop: TOWER_TOP,
   towerHeight: TOWER_H,
@@ -67,8 +71,18 @@ export function createSandTools(options) {
   const localHit = new THREE.Vector3();
   const look = new THREE.Vector3();
   const sandPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SANDBOX.sandY);
+  const sculpt = createSandSculpt(sand);
+  const brushRing = makeBrushRing();
+  sand.parent.add(brushRing);
+  const SCULPT_CLICK = 0.03;
+  const SCULPT_HOLD = 0.16;
+  const FLATTEN_CLICK = 0.85;
+  const FLATTEN_HOLD = 5.2;
+  const BRUSH_WHEEL = 40;
   let hillHeight = HILL_H;
   let hillWheel = 0;
+  let brushRadius = BRUSH_RADIUS;
+  let brushWheel = 0;
   const fence = createFenceModel(FIGURE_HEIGHT, SAND_INSET);
   const npc = createNpcModel(FIGURE_HEIGHT);
   const hut = createHutModel(SAND_INSET);
@@ -97,9 +111,8 @@ export function createSandTools(options) {
   const hillPreviewMaterial = options.hillPreviewMaterial || previewMaterial;
   const refreshSandContact = options.refreshSandContact;
 
-  // Keep the base at local y = 0 and the entire turret seat flat at TOWER_H.
-  const towerBody = new THREE.CylinderGeometry(TOWER_TOP, TOWER_RADIUS, TOWER_H, 32);
-  towerBody.translate(0, TOWER_H / 2, 0);
+  // Skirt continues the taper below local y = 0. The turret seat stays flat at TOWER_H.
+  const towerBody = createTowerGeometry();
   const footOuter = PIECE_SIZE.footOuter;
   const footGeometry = createMerlonGeometry(footOuter - 0.028, footOuter, FOOT_H, (Math.PI * 2 / FOOT_COUNT) * 0.46);
   const wallBody = createWallGeometry();
@@ -108,11 +121,26 @@ export function createSandTools(options) {
   const hillBaseGeometry = new THREE.CircleGeometry(HILL_R, 36);
   hillBaseGeometry.rotateX(Math.PI / 2);
 
+  function createTowerGeometry() {
+    const slope = (TOWER_RADIUS - TOWER_TOP) / TOWER_H;
+    const bottom = TOWER_RADIUS + slope * BASE_DROP;
+    const points = [
+      new THREE.Vector2(0, -BASE_DROP),
+      new THREE.Vector2(bottom, -BASE_DROP),
+      new THREE.Vector2(bottom, -BASE_DROP),
+      new THREE.Vector2(TOWER_RADIUS, 0),
+      new THREE.Vector2(TOWER_TOP, TOWER_H),
+      new THREE.Vector2(0, TOWER_H)
+    ];
+    return new THREE.LatheGeometry(points, 32);
+  }
+
   function createWallGeometry() {
     const topRadius = WALL_RADIUS * 0.94;
     // Split the bottom cap's normals from the side so the base stays square.
+    const skirt = new THREE.Vector2(WALL_RADIUS, -BASE_DROP);
     const base = new THREE.Vector2(WALL_RADIUS, 0);
-    const points = [new THREE.Vector2(0, 0), base, base.clone()];
+    const points = [new THREE.Vector2(0, -BASE_DROP), skirt, skirt.clone(), base];
     const topSegs = 4;
     for (let i = 0; i <= topSegs; i++) {
       const a = (i / topSegs) * Math.PI * 0.5;
@@ -334,7 +362,10 @@ export function createSandTools(options) {
       create: bridge.create,
       material: bridge.material,
       previewMaterial: bridge.previewMaterial
-    }
+    },
+    raise: { label: "Raise", sculpt: "raise", radius: BRUSH_RADIUS },
+    lower: { label: "Lower", sculpt: "lower", radius: BRUSH_RADIUS },
+    flatten: { label: "Flatten", sculpt: "flatten", radius: BRUSH_RADIUS }
   };
   // Themed pack pieces face the camera unless turned with R.
   BOX_TYPES.forEach(function (type) {
@@ -354,6 +385,7 @@ export function createSandTools(options) {
   const previews = {};
   Object.keys(tools).forEach(function (name) {
     const tool = tools[name];
+    if (!tool.create) return;
     previews[name] = tool.create(tool.previewMaterial || previewMaterial, false);
     previews[name].visible = false;
     sand.parent.add(previews[name]);
@@ -370,11 +402,60 @@ export function createSandTools(options) {
   const undoStack = [];
   const redoStack = [];
   let stroke = null;
+  let sandStroke = null;
 
   function hidePreviews() {
     Object.keys(previews).forEach(function (name) {
       previews[name].visible = false;
     });
+    brushRing.visible = false;
+  }
+
+  function makeBrushRing() {
+    const points = [];
+    const segments = 64;
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      points.push(new THREE.Vector3(Math.cos(a) * BRUSH_RADIUS, 0, Math.sin(a) * BRUSH_RADIUS));
+    }
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const ring = new THREE.Line(geometry, new THREE.LineBasicMaterial({
+      color: "#fff4c8",
+      transparent: true,
+      opacity: 0.95,
+      depthTest: true
+    }));
+    ring.visible = false;
+    ring.frustumCulled = false;
+    return ring;
+  }
+
+  function setBrushRadius(next) {
+    brushRadius = Math.max(BRUSH_MIN, Math.min(BRUSH_MAX, next));
+    const positions = brushRing.geometry.attributes.position;
+    const segments = positions.count - 1;
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      positions.setX(i, Math.cos(a) * brushRadius);
+      positions.setZ(i, Math.sin(a) * brushRadius);
+    }
+    positions.needsUpdate = true;
+  }
+
+  function showBrush(hit) {
+    if (!hit) {
+      brushRing.visible = false;
+      return;
+    }
+    const positions = brushRing.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      const x = hit.x + positions.getX(i);
+      const z = hit.z + positions.getZ(i);
+      positions.setY(i, SANDBOX.sandY + sculpt.floorAt(x, z) + 0.003);
+    }
+    positions.needsUpdate = true;
+    brushRing.position.set(hit.x, 0, hit.z);
+    brushRing.visible = true;
   }
 
   function setActive(name) {
@@ -391,8 +472,37 @@ export function createSandTools(options) {
   function placementY(type, x, z, lift) {
     // The avatar stands on the ripples; the other pieces embed in the sand.
     // Props lifted onto a tower, wall or hill embed in it the same way.
-    if (type === "npc") return SANDBOX.sandY + (lift || sandHeight(x, z)) - 0.0003;
+    if (type === "npc") return SANDBOX.sandY + (lift || sculpt.floorAt(x, z)) - 0.0003;
     return SANDBOX.sandY - SAND_INSET + (lift || 0);
+  }
+
+  function sandLift(type, x, z, yaw) {
+    if (tools[type] && tools[type].prop) return propLift(type, x, z, yaw);
+    return sculpt.sculptAt(x, z);
+  }
+
+  function restampMesh(mesh) {
+    const record = mesh.userData.record;
+    if (!record || record.type === "bridge") return;
+    const lift = sandLift(record.type, record.x, record.z, record.yaw);
+    if (lift) record.lift = lift;
+    else delete record.lift;
+    const offset = mesh.userData.offset || 0;
+    mesh.position.y = placementY(record.type, record.x, record.z, record.lift) + offset;
+  }
+
+  function restampPieces() {
+    liftKey = "";
+    surfaceKey = "";
+    towers.children.forEach(function (mesh) {
+      const record = mesh.userData.record;
+      if (record && tools[record.type] && !tools[record.type].prop) restampMesh(mesh);
+    });
+    sand.parent.updateMatrixWorld(true);
+    towers.children.forEach(function (mesh) {
+      const record = mesh.userData.record;
+      if (record && tools[record.type] && tools[record.type].prop) restampMesh(mesh);
+    });
   }
 
   function addPiece(record) {
@@ -401,9 +511,15 @@ export function createSandTools(options) {
     const piece = tool.create(tool.material || sandMaterial, true, record.type === "bridge" ? record : record.height);
     // Kept tiny: the battle terrain doesn't know about it, so feet would sink.
     const offset = tool.prop ? 0 : (sandPieces.length % 8) * 0.00035;
+    piece.userData.offset = offset;
+    if (record.type !== "bridge" && record.lift == null) {
+      const lift = sandLift(record.type, record.x, record.z, record.yaw);
+      if (lift) record.lift = lift;
+    }
     piece.position.set(record.x, placementY(record.type, record.x, record.z, record.lift) + offset, record.z);
     if (record.yaw) piece.rotation.y = record.yaw;
     piece.userData.record = record;
+    piece.userData.outlinePiece = true;
     towers.add(piece);
     pieces.push(record);
     if (!tool.prop) {
@@ -416,7 +532,7 @@ export function createSandTools(options) {
     const mesh = towers.children.find((child) => child.userData.record === record);
     if (mesh) {
       towers.remove(mesh);
-      if (mesh.isInstancedMesh) mesh.dispose();
+      if (typeof mesh.dispose === "function") mesh.dispose();
     }
     const index = pieces.indexOf(record);
     if (index >= 0) pieces.splice(index, 1);
@@ -433,28 +549,42 @@ export function createSandTools(options) {
     else commit([record]);
   }
 
-  function commit(records) {
-    if (!records.length) return;
-    undoStack.push(records);
+  function commit(entry) {
+    if (!entry) return;
+    if (Array.isArray(entry) && !entry.length) return;
+    undoStack.push(entry);
     if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
     redoStack.length = 0;
   }
 
+  function applyHistory(entry, redo) {
+    if (entry && entry.sand) {
+      sculpt.restore(redo ? entry.after : entry.before);
+      restampPieces();
+      return;
+    }
+    const records = entry;
+    if (redo) records.forEach(addPiece);
+    else {
+      for (let i = records.length - 1; i >= 0; i--) removePiece(records[i]);
+    }
+  }
+
   function undo() {
     stopPainting();
-    const records = undoStack.pop();
-    if (!records) return false;
-    for (let i = records.length - 1; i >= 0; i--) removePiece(records[i]);
-    redoStack.push(records);
+    const entry = undoStack.pop();
+    if (!entry) return false;
+    applyHistory(entry, false);
+    redoStack.push(entry);
     return true;
   }
 
   function redo() {
     stopPainting();
-    const records = redoStack.pop();
-    if (!records) return false;
-    records.forEach(addPiece);
-    undoStack.push(records);
+    const entry = redoStack.pop();
+    if (!entry) return false;
+    applyHistory(entry, true);
+    undoStack.push(entry);
     return true;
   }
 
@@ -463,10 +593,8 @@ export function createSandTools(options) {
     const tool = tools[active];
     if (tool.yaw) record.yaw = tool.yaw();
     if (active === "hill") record.height = hillHeight;
-    if (tool.prop) {
-      const lift = propLift(active, x, z, record.yaw);
-      if (lift) record.lift = lift;
-    }
+    const lift = sandLift(active, x, z, record.yaw);
+    if (lift) record.lift = lift;
     place(record);
   }
 
@@ -479,7 +607,7 @@ export function createSandTools(options) {
   }
 
   function pointFromCursor() {
-    if (!cursor || !active || fly.isDragging()) return null;
+    if (!cursor || !active || (fly && fly.isDragging())) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return null;
     pointer.x = ((cursor.x - rect.left) / rect.width) * 2 - 1;
@@ -552,12 +680,12 @@ export function createSandTools(options) {
   // The first surface under the cursor. Bridges land on anything; the other
   // props (`groundOnly`) land on sand, towers, walls, ramps and hills.
   function surfaceFromCursor(groundOnly, margin) {
-    if (!cursor || fly.isDragging()) return null;
+    if (!cursor || (fly && fly.isDragging())) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return null;
     camera.updateMatrixWorld();
     // The sand mesh is costly to raycast, so only redo it when something moved.
-    const key = cursor.x + "," + cursor.y + "," + camera.matrixWorld.elements.join() + "," + pieces.length + "," + groundOnly + "," + margin;
+    const key = cursor.x + "," + cursor.y + "," + camera.matrixWorld.elements.join() + "," + pieces.length + "," + sculpt.revision() + "," + groundOnly + "," + margin;
     if (key === surfaceKey) return surfaceLast;
     surfaceKey = key;
     surfaceLast = null;
@@ -576,7 +704,7 @@ export function createSandTools(options) {
 
   // Top of the sand or the sand pieces straight below (x, z).
   function groundAt(x, z) {
-    let y = SANDBOX.sandY + sandHeight(x, z);
+    let y = SANDBOX.sandY + sculpt.floorAt(x, z);
     surfaceHit.set(x, SANDBOX.sandY + 1, z);
     sand.parent.localToWorld(surfaceHit);
     downRay.set(surfaceHit, DOWN);
@@ -593,7 +721,7 @@ export function createSandTools(options) {
   // its footprint, so it never floats off a slope. Corners hanging over a
   // cliff (a tower's edge) are left out so the prop doesn't sink into it.
   function propLift(type, x, z, yaw) {
-    const key = [type, x, z, yaw, pieces.length].join();
+    const key = [type, x, z, yaw, pieces.length, sculpt.revision()].join();
     if (key === liftKey) return liftLast;
     let hx = 0;
     let hz = 0;
@@ -702,7 +830,28 @@ export function createSandTools(options) {
     bridgeStart = bridgeEnd = null;
   }
 
-  function tryStamp(force) {
+  function sculptHit() {
+    return surfaceFromCursor(true, 0);
+  }
+
+  function stampSculpt(force, dt) {
+    const hit = sculptHit();
+    hidePreviews();
+    showBrush(hit);
+    if (!painting || !hit || !active) return;
+    const mode = tools[active].sculpt;
+    let amount = 0;
+    if (force) amount = mode === "flatten" ? FLATTEN_CLICK : SCULPT_CLICK;
+    else if (dt > 0) amount = (mode === "flatten" ? FLATTEN_HOLD : SCULPT_HOLD) * dt;
+    if (!(amount > 0)) return;
+    if (sculpt.brush(mode, hit.x, hit.z, amount, brushRadius)) {
+      restampPieces();
+      showBrush(hit);
+    }
+  }
+
+  function tryStamp(force, dt) {
+    if (active && tools[active].sculpt) return stampSculpt(force, dt);
     if (active === "bridge") return stampBridge(force);
     const hit = active && tools[active].prop ? surfaceFromCursor(true, propMargin()) : pointFromCursor();
     if (active === "fence") return stampFence(hit, force);
@@ -722,6 +871,18 @@ export function createSandTools(options) {
     bridgeStart = bridgeEnd = null;
     if (stroke) commit(stroke);
     stroke = null;
+    if (sandStroke) {
+      const after = sculpt.snapshot();
+      let changed = false;
+      for (let i = 0; i < after.length; i++) {
+        if (after[i] !== sandStroke[i]) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) commit({ sand: true, before: sandStroke, after: after });
+      sandStroke = null;
+    }
   }
 
   function onPointerMove(event) {
@@ -734,6 +895,7 @@ export function createSandTools(options) {
     painting = true;
     lastStamp = null;
     stroke = [];
+    sandStroke = tools[active].sculpt ? sculpt.snapshot() : null;
     capturePointer(event);
     tryStamp(true);
   }
@@ -776,7 +938,21 @@ export function createSandTools(options) {
   }
 
   function onWheel(event) {
-    if (paused || active !== "hill") return;
+    if (paused) return;
+    if (active && tools[active] && tools[active].sculpt) {
+      event.preventDefault();
+      brushWheel += event.deltaY;
+      while (brushWheel <= -BRUSH_WHEEL) {
+        brushWheel += BRUSH_WHEEL;
+        setBrushRadius(brushRadius + BRUSH_STEP);
+      }
+      while (brushWheel >= BRUSH_WHEEL) {
+        brushWheel -= BRUSH_WHEEL;
+        setBrushRadius(brushRadius - BRUSH_STEP);
+      }
+      return;
+    }
+    if (active !== "hill") return;
     event.preventDefault();
     hillWheel += event.deltaY;
     while (hillWheel <= -HILL_WHEEL) {
@@ -799,9 +975,12 @@ export function createSandTools(options) {
     canvas.addEventListener("wheel", onWheel, { passive: false });
   }
 
-  function update() {
-    if (paused || !active) return;
-    tryStamp(false);
+  function update(dt) {
+    if (paused || !active) {
+      brushRing.visible = false;
+      return;
+    }
+    tryStamp(false, dt || 0);
   }
 
   function equippedName() {
@@ -836,8 +1015,8 @@ export function createSandTools(options) {
         record.height = Math.max(HILL_MIN_H, Math.min(HILL_H, height));
       }
       if (piece.type === "bridge") Object.assign(record, bridgeSpan(piece));
-      if (tools[piece.type].prop && piece.type !== "bridge" && Number.isFinite(piece.lift) && piece.lift > 0) {
-        record.lift = Math.min(piece.lift, 1);
+      if (piece.type !== "bridge" && Number.isFinite(piece.lift) && piece.lift !== 0) {
+        record.lift = Math.max(-0.2, Math.min(piece.lift, 1));
       }
       addPiece(record);
     });
@@ -852,6 +1031,16 @@ export function createSandTools(options) {
         addPiece(record);
       });
     }
+    restampPieces();
+  }
+
+  function importSand(data) {
+    sculpt.load(data);
+    restampPieces();
+  }
+
+  function exportSand() {
+    return sculpt.export();
   }
 
   function dispose() {
@@ -862,9 +1051,12 @@ export function createSandTools(options) {
     canvas.removeEventListener("lostpointercapture", onPointerCancel);
     window.removeEventListener("keydown", onKeyDown);
     canvas.removeEventListener("wheel", onWheel);
-    Object.keys(tools).forEach(function (name) {
+    Object.keys(previews).forEach(function (name) {
       if (previews[name].parent) previews[name].parent.remove(previews[name]);
     });
+    if (brushRing.parent) brushRing.parent.remove(brushRing);
+    brushRing.geometry.dispose();
+    brushRing.material.dispose();
     towerBody.dispose();
     footGeometry.dispose();
     wallBody.dispose();
@@ -876,7 +1068,7 @@ export function createSandTools(options) {
     previews.hut.dispose();
     previews.bridge.dispose();
     towers.children.forEach(function (piece) {
-      if (piece.isInstancedMesh) piece.dispose();
+      if (typeof piece.dispose === "function") piece.dispose();
     });
     fence.dispose();
     npc.dispose();
@@ -897,6 +1089,8 @@ export function createSandTools(options) {
     setPaused: setPaused,
     exportPieces: exportPieces,
     importPieces: importPieces,
+    exportSand: exportSand,
+    importSand: importSand,
     undo: undo,
     redo: redo,
     canUndo: () => undoStack.length > 0,

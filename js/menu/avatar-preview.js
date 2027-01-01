@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { npcParts, createWornHat } from "../build/npc.js?v=look61";
-import { createViewModels } from "../battle/viewmodels.js?v=arsenal16";
+import { npcParts, createWornHat } from "../build/npc.js?v=look65";
+import { createViewModels } from "../battle/viewmodels.js?v=arsenal21";
+import { loadModel } from "../models.js?v=gltf1";
+import { drawToon } from "../build/toon.js?v=toon17";
 
 // The player's explorer on a stand: turning slowly, or at rest facing `rest`
 // (radians; negative turns toward screen left). Drag to spin either way.
@@ -74,7 +76,12 @@ export function startAvatarPreview(host, look, options) {
   canvas.setAttribute("aria-hidden", "true");
   host.appendChild(canvas);
 
-  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({
+    canvas: canvas,
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: !!opts.preserveDrawingBuffer
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -105,6 +112,7 @@ export function startAvatarPreview(host, look, options) {
   scene.add(floor);
 
   const camera = new THREE.PerspectiveCamera(30, 1, 1, 2000);
+  const anchor = typeof opts.anchor === "number" ? opts.anchor : 0.5;
   let centerX = 0;
 
   const geometry = new THREE.SphereGeometry(1, 24, 18);
@@ -181,7 +189,7 @@ export function startAvatarPreview(host, look, options) {
 
   // Swaps the item in the right hand; the flash marker stays hidden.
   function setItem(fig, id) {
-    if (fig.itemId === id) return;
+    if (fig.imported || fig.itemId === id) return;
     if (fig.item) fig.armR.remove(fig.item);
     fig.item = null;
     fig.itemId = id;
@@ -336,7 +344,62 @@ export function startAvatarPreview(host, look, options) {
     fig.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  const PREVIEW_HEIGHT = 78;
+  let loadSerial = 0;
+
+  function clipNamed(clips, name) {
+    const want = name.toLowerCase();
+    return clips.find(function (clip) { return clip.name.toLowerCase() === want; })
+      || clips.find(function (clip) { return clip.name.toLowerCase().indexOf(want) >= 0; });
+  }
+
+  function fitImported(root) {
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const height = Math.max(size.y, 0.001);
+    root.scale.setScalar(PREVIEW_HEIGHT / height);
+    box.setFromObject(root);
+    root.position.y -= box.min.y;
+    root.position.x -= (box.min.x + box.max.x) / 2;
+    root.position.z -= (box.min.z + box.max.z) / 2;
+  }
+
+  function makeImportedFigure(figLook, born) {
+    const group = new THREE.Group();
+    scene.add(group);
+    const fig = {
+      key: lookKey(figLook),
+      imported: true,
+      body: figLook.body,
+      parts: [],
+      mesh: { dispose: function () {} },
+      group: group,
+      mixer: null,
+      model: null,
+      loadId: ++loadSerial,
+      hop: 0,
+      x: 0,
+      z: 0,
+      born: born,
+      phase: Math.random() * Math.PI * 2
+    };
+    loadModel("models/characters/" + figLook.body + ".gltf").then(function (model) {
+      if (fig.loadId < 0 || figures.indexOf(fig) < 0) return;
+      fitImported(model.scene);
+      group.add(model.scene);
+      fig.model = model.scene;
+      const mixer = new THREE.AnimationMixer(model.scene);
+      const idle = clipNamed(model.animations, "Idle") || model.animations[0];
+      if (idle) mixer.clipAction(idle).play();
+      fig.mixer = mixer;
+    }).catch(function (err) {
+      console.warn(err);
+    });
+    return fig;
+  }
+
   function makeFigure(figLook, born) {
+    if (figLook && figLook.body && figLook.body !== "classic") return makeImportedFigure(figLook, born);
     const parts = npcParts(figLook);
     const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
     mesh.castShadow = true;
@@ -413,8 +476,12 @@ export function startAvatarPreview(host, look, options) {
 
   function dropFigure(fig) {
     scene.remove(fig.group);
-    fig.mesh.dispose();
-    if (fig.hat) fig.hat.userData.dispose();
+    fig.loadId = -1;
+    if (fig.mixer) fig.mixer.stopAllAction();
+    if (!fig.imported) {
+      fig.mesh.dispose();
+      if (fig.hat) fig.hat.userData.dispose();
+    }
     if (fig.tag) fig.tag.remove();
   }
 
@@ -563,6 +630,7 @@ export function startAvatarPreview(host, look, options) {
   let settling = !spin;
   let angle = spin ? 0.5 : rest;
   let dragging = null;
+  const drag = opts.drag !== false;
 
   function setSpin(on, restAngle) {
     spin = on;
@@ -570,20 +638,22 @@ export function startAvatarPreview(host, look, options) {
     settling = !on;
   }
 
-  canvas.addEventListener("pointerdown", function (event) {
-    settling = false;
-    dragging = { x: event.clientX, angle: angle };
-    canvas.setPointerCapture(event.pointerId);
-  });
-  canvas.addEventListener("pointermove", function (event) {
-    if (!dragging) return;
-    angle = dragging.angle + (event.clientX - dragging.x) * 0.012;
-  });
-  function release() {
-    dragging = null;
+  if (drag) {
+    canvas.addEventListener("pointerdown", function (event) {
+      settling = false;
+      dragging = { x: event.clientX, angle: angle };
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener("pointermove", function (event) {
+      if (!dragging) return;
+      angle = dragging.angle + (event.clientX - dragging.x) * 0.012;
+    });
+    function release() {
+      dragging = null;
+    }
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
   }
-  canvas.addEventListener("pointerup", release);
-  canvas.addEventListener("pointercancel", release);
 
   function resize() {
     const width = Math.max(1, canvas.clientWidth);
@@ -597,8 +667,7 @@ export function startAvatarPreview(host, look, options) {
 
   let frame = 0;
   let last = performance.now();
-  function tick(now) {
-    frame = requestAnimationFrame(tick);
+  function draw(now) {
     const dt = Math.min(0.1, (now - last) / 1000);
     const t = now / 1000;
     last = now;
@@ -617,12 +686,17 @@ export function startAvatarPreview(host, look, options) {
     figures.forEach(function (fig) {
       fig.group.position.x += (fig.x - fig.group.position.x) * glide;
       fig.group.position.z += (fig.z - fig.group.position.z) * glide;
-      poseBody(fig);
-      const idleBob = anim.name === "idle" ? Math.sin(t / 0.9 + fig.phase) * 0.8 : 0;
-      fig.group.position.y = idleBob + (fig.hop || 0);
       // The ones off to the side turn a little toward the middle.
       fig.group.rotation.y = angle - (crowd ? fig.x * 0.003 : 0);
       fig.group.scale.setScalar(popScale(fig, t));
+      if (fig.imported) {
+        fig.group.position.y = 0;
+        if (fig.mixer) fig.mixer.update(dt);
+        return;
+      }
+      poseBody(fig);
+      const idleBob = anim.name === "idle" ? Math.sin(t / 0.9 + fig.phase) * 0.8 : 0;
+      fig.group.position.y = idleBob + (fig.hop || 0);
       animateIdle(fig, t, dt);
       poseArms(fig, t);
       placeFigure(fig, fig.closed);
@@ -632,16 +706,24 @@ export function startAvatarPreview(host, look, options) {
     const xs = figures.map(function (fig) { return fig.x; });
     const middle = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
     centerX += (middle - centerX) * Math.min(1, dt * 4);
-    camera.position.set(centerX, 66, BASE_DISTANCE);
-    camera.lookAt(centerX, 48, 0);
-    renderer.render(scene, camera);
+    // A full-screen canvas can keep the figure on a screen third by looking beside it.
+    const visibleH = 2 * BASE_DISTANCE * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const shift = (anchor - 0.5) * visibleH * camera.aspect;
+    camera.position.set(centerX - shift, 66, BASE_DISTANCE);
+    camera.lookAt(centerX - shift, 48, 0);
+    drawToon(renderer, scene, camera);
     placeTags(canvas.clientWidth, canvas.clientHeight);
+  }
+  function tick(now) {
+    frame = requestAnimationFrame(tick);
+    draw(now);
   }
   frame = requestAnimationFrame(tick);
 
   return {
     setLook: setLook,
     setLooks: setLooks,
+    render: function () { draw(performance.now()); },
     setSpin: setSpin,
     setAnimation: setAnimation,
     animation: function () { return anim.name; },

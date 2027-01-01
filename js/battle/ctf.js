@@ -1,8 +1,9 @@
-import { SANDBOX } from "../build/sandbox.js?v=flag29";
-import { createFlagModel } from "./flag.js?v=pk42";
+import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { createFlagModel } from "./flag.js?v=pk65";
 
-// Capture the flag: Shovelers hold the -x end of the box, Bucketheads the +x end
-// (the short sides). Each team's flag starts somewhere along its own end.
+// Capture the flag: Shovelers start on the -x end of the box, Bucketheads on +x
+// (the short sides). At halftime the teams switch ends. Each team's flag starts
+// somewhere along its own end.
 export const TEAMS = {
   red: { id: "red", name: "Shovelers", color: "#e5483b", end: -1, code: 1 },
   blue: { id: "blue", name: "Bucketheads", color: "#3f7de0", end: 1, code: 2 }
@@ -67,16 +68,40 @@ export function createCtf(options) {
 
   const flags = {};
   const models = {};
+  // Which end each team holds. Halftime flips these without changing team colors.
+  const ends = { red: TEAMS.red.end, blue: TEAMS.blue.end };
+  let half = false;
   TEAM_IDS.forEach(function (team) {
     flags[team] = { x: 0, y: 0, z: 0, carrier: "" };
     const model = createFlagModel(TEAMS[team].color, true);
     model.group.visible = false;
-    model.group.rotation.y = TEAMS[team].end > 0 ? Math.PI : 0;
+    model.group.rotation.y = ends[team] > 0 ? Math.PI : 0;
     scene.add(model.group);
     models[team] = model;
   });
   const score = { red: 0, blue: 0 };
   let time = 0;
+
+  function endOf(team) {
+    return ends[team] || 0;
+  }
+
+  function faceFlags() {
+    TEAM_IDS.forEach(function (team) {
+      models[team].group.rotation.y = ends[team] > 0 ? Math.PI : 0;
+    });
+  }
+
+  // Swap ends. Host rehomes the flags; guests take flag positions from the host.
+  function flipEnds(rehome) {
+    if (half) return false;
+    half = true;
+    ends.red = -ends.red;
+    ends.blue = -ends.blue;
+    faceFlags();
+    if (rehome) TEAM_IDS.forEach(homeFlag);
+    return true;
+  }
 
   function open(x, z) {
     const sand = SANDBOX.sandY + 0.01;
@@ -89,7 +114,7 @@ export function createCtf(options) {
 
   // A random open spot along a team's end, facing down the box.
   function spawnSpot(team) {
-    const end = TEAMS[team].end;
+    const end = endOf(team);
     const edge = SANDBOX.width / 2 - END_INSET;
     let spot = null;
     for (let i = 0; i < 40 && !spot; i++) {
@@ -135,7 +160,7 @@ export function createCtf(options) {
       const flag = flags[team];
       f[team] = [round(flag.x), round(flag.y), round(flag.z), flag.carrier];
     });
-    return { f: f, s: [score.red, score.blue], t: teams, b: bots };
+    return { f: f, s: [score.red, score.blue], t: teams, b: bots, h: half ? 1 : 0 };
   }
 
   // Host: tell everyone (or one late joiner) how things stand, with what just happened.
@@ -148,6 +173,7 @@ export function createCtf(options) {
 
   function apply(data) {
     if (!data || !data.f) return;
+    if (data.h) flipEnds(false);
     TEAM_IDS.forEach(function (team) {
       const f = data.f[team];
       if (!Array.isArray(f)) return;
@@ -266,7 +292,7 @@ export function createCtf(options) {
       if (!pos) return;
       const team = teamOf(f.carrier);
       if (!team || team === flagTeam) return;
-      if (pos.x * TEAMS[team].end < SANDBOX.width / 2 - CAPTURE) return;
+      if (pos.x * endOf(team) < SANDBOX.width / 2 - CAPTURE) return;
       score[team] += 1;
       const by = f.carrier;
       homeFlag(flagTeam);
@@ -411,7 +437,7 @@ export function createCtf(options) {
   // up the sandbox has been moved upfield.
   function upfield(team) {
     const flag = flags[team];
-    return !!flag && !flag.carrier && flag.x * TEAMS[team].end < SANDBOX.width / 2 - CAPTURE;
+    return !!flag && !flag.carrier && flag.x * endOf(team) < SANDBOX.width / 2 - CAPTURE;
   }
 
   // Host: a bot grabs the enemy flag by running into it, or its own flag when
@@ -428,7 +454,7 @@ export function createCtf(options) {
   function botReturn(id, pos) {
     const team = teamOf(id);
     if (!team || carrying(id) !== team || !pos) return;
-    if (pos.x * TEAMS[team].end < SANDBOX.width / 2 - CAPTURE) return;
+    if (pos.x * endOf(team) < SANDBOX.width / 2 - CAPTURE) return;
     drop(id, [round(pos.x), round(pos.y), round(pos.z)]);
   }
 
@@ -512,7 +538,15 @@ export function createCtf(options) {
     flagPoint: flagPoint,
     capture: CAPTURE,
     homePoint: function (team, z, out) {
-      return out.set(TEAMS[team].end * (SANDBOX.width / 2 - CAPTURE / 2), SANDBOX.sandY + 0.03, z);
+      return out.set(endOf(team) * (SANDBOX.width / 2 - CAPTURE / 2), SANDBOX.sandY + 0.03, z);
+    },
+    endOf: endOf,
+    secondHalf: function () { return half; },
+    swapSides: function () {
+      if (!host || half) return false;
+      flipEnds(true);
+      broadcast({ k: "half" });
+      return true;
     },
     dispose: dispose
   };

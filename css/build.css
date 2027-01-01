@@ -202,6 +202,31 @@ body[data-screen="build"] {
   border-radius: 0;
 }
 
+.hotbar-icon.raise {
+  width: 28px;
+  height: 18px;
+  background: #c9842a;
+  clip-path: polygon(50% 0, 100% 42%, 72% 42%, 72% 100%, 28% 100%, 28% 42%, 0 42%);
+  border-radius: 0;
+}
+
+.hotbar-icon.lower {
+  width: 28px;
+  height: 18px;
+  background: #b56a2b;
+  clip-path: polygon(28% 0, 72% 0, 72% 58%, 100% 58%, 50% 100%, 0 58%, 28% 58%);
+  border-radius: 0;
+}
+
+.hotbar-icon.flatten {
+  width: 28px;
+  height: 8px;
+  margin-top: 12px;
+  background: #d7a441;
+  clip-path: none;
+  border-radius: 2px;
+}
+
 .hotbar-icon.fence {
   position: relative;
   width: 6px;

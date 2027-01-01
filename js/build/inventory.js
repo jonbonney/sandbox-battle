@@ -1,4 +1,4 @@
-import { PACKS, HOTBAR_KEYS, HOTBAR_SIZE, itemById, unlockedItems, unlockedPacks, loadHotbar, saveHotbar } from "./packs.js?v=pk11";
+import { PACKS, HOTBAR_KEYS, HOTBAR_SIZE, itemById, unlockedItems, unlockedPacks, loadHotbar, saveHotbar } from "./packs.js?v=pk13";
 
 // Pictures for items that don't have a CSS-drawn hotbar icon.
 const ICONS = {
@@ -32,7 +32,7 @@ const ICONS = {
 
   "army-sandbags": '<g fill="#c9b27a" stroke="#a8925c" stroke-width=".8"><rect x="1" y="20" width="10" height="6" rx="3"/><rect x="11" y="20" width="10" height="6" rx="3"/><rect x="21" y="20" width="10" height="6" rx="3"/><rect x="6" y="14" width="10" height="6" rx="3"/><rect x="16" y="14" width="10" height="6" rx="3"/><rect x="1" y="8" width="10" height="6" rx="3"/><rect x="11" y="8" width="10" height="6" rx="3"/><rect x="21" y="8" width="10" height="6" rx="3"/></g>',
   "army-tower": '<rect x="5" y="1" width="22" height="3" fill="#4a6630"/><path d="M7 4v8M25 4v8" stroke="#5f7f3a" stroke-width="1.5"/><rect x="5" y="9" width="22" height="5" fill="#5f7f3a"/><path d="M8 14 7 27M24 14l1 13M8 16l16 9M24 16 8 25" stroke="#5f7f3a" stroke-width="1.6"/><path d="M14 14v13M18 14v13M14 18h4M14 22h4M14 26h4" stroke="#4a6630" stroke-width="1.2"/>',
-  "army-bunker": '<rect x="2" y="9" width="28" height="4" fill="#7c816c"/><rect x="3" y="13" width="26" height="13" fill="#8d927c"/><rect x="6" y="15" width="6" height="2" fill="#1d1712"/><rect x="20" y="15" width="6" height="2" fill="#1d1712"/><rect x="13" y="18" width="6" height="8" fill="#1d1712"/><ellipse cx="9" cy="8" rx="5" ry="2.4" fill="#c9b27a"/>',
+  "army-bunker": '<rect x="2" y="11" width="28" height="4" fill="#6f7464"/><rect x="3" y="14" width="26" height="13" fill="#8d927c"/><rect x="13" y="18.2" width="6" height="8.8" fill="#2a241c"/><ellipse cx="7.2" cy="11.1" rx="4.3" ry="2.2" fill="#c9b27a"/><ellipse cx="13.6" cy="10.6" rx="4.3" ry="2.2" fill="#c9b27a"/><ellipse cx="20.2" cy="11.1" rx="4.3" ry="2.2" fill="#c9b27a"/><ellipse cx="10.4" cy="8.8" rx="4" ry="2" fill="#c9b27a"/><ellipse cx="17" cy="8.8" rx="4" ry="2" fill="#c9b27a"/>',
   "army-wire": '<path d="M4 8v18M16 8v18M28 8v18" stroke="#4a5059" stroke-width="1.6"/><g fill="none" stroke="#8a8f96" stroke-width="1.1"><circle cx="6" cy="18" r="6"/><circle cx="11" cy="18" r="6"/><circle cx="16" cy="18" r="6"/><circle cx="21" cy="18" r="6"/><circle cx="26" cy="18" r="6"/></g>',
   "army-hedgehog": '<path d="M5 26 27 6M27 26 5 6M16 3v24" stroke="#6e5a4a" stroke-width="3.4" stroke-linecap="square"/>',
   "army-tent": '<path d="M16 4 2 26h28z" fill="#7d8a4c"/><path d="M16 12 10 26h12z" fill="#1d1712"/><path d="M16 4v-3" stroke="#6b4423" stroke-width="1.4"/>',

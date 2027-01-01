@@ -8,6 +8,15 @@ export const ARMY_TYPES = [
   "army-hedgehog", "army-tent", "army-jeep"
 ];
 
+// Pillbox size, used by the mesh and by battle footing.
+export const BUNKER = {
+  hx: 0.06,
+  hz: 0.045,
+  wall: 0.008,
+  h: 0.054,
+  roof: 0.01
+};
+
 const cache = {};
 
 export function armyParts(inset) {
@@ -58,22 +67,95 @@ export function armyParts(inset) {
   });
   parts["army-tower"] = tower;
 
-  // Concrete bunker: duck in through the front, peek out of the gun slits,
-  // stand on the roof.
-  const h = 0.052;
-  parts["army-bunker"] = [
-    box(-0.06, 0.06, 0, g(h), -0.045, -0.037, "concrete", true),
-    box(-0.06, -0.052, 0, g(h), -0.037, 0.037, "concrete", true),
-    box(0.052, 0.06, 0, g(h), -0.037, 0.037, "concrete", true),
-    box(-0.06, -0.016, 0, g(h), 0.037, 0.045, "concrete", true),
-    box(0.016, 0.06, 0, g(h), 0.037, 0.045, "concrete", true),
-    box(-0.064, 0.064, g(h), g(h + 0.01), -0.049, 0.049, "concrete", true),
-    box(-0.048, -0.024, g(0.034), g(0.04), 0.045, 0.0455, "shadow"),
-    box(0.024, 0.048, g(0.034), g(0.04), 0.045, 0.0455, "shadow"),
-    box(-0.016, 0.016, g(0.001), g(0.05), -0.037, -0.036, "shadow"),
-    box(-0.05, -0.02, g(h + 0.01), g(h + 0.02), -0.03, -0.01, "sandbag", true, { shape: "sphere" }),
-    box(0.01, 0.045, g(h + 0.01), g(h + 0.018), 0.0, 0.025, "sandbag", true, { shape: "sphere" })
+  // Concrete pillbox: walk in the front door, look out the rear gun slits,
+  // stand on the roof behind a sandbag parapet at the back.
+  const hx = BUNKER.hx;
+  const hz = BUNKER.hz;
+  const wall = BUNKER.wall;
+  const h = BUNKER.h;
+  const roof = BUNKER.roof;
+  const door = 0.016;
+  const doorH = 0.05;
+  const slitY0 = 0.035;
+  const slitY1 = 0.045;
+  const plate = 0.005;
+  const rim = 0.004;
+  const lip = 0.0006;
+  const bunker = [
+    box(-hx, hx, 0, g(plate), -hz, hz, "concreteDark", true),
+    box(-hx, hx, 0, g(plate), hz, hz + rim, "concreteDark", true, { slope: [g(lip), g(plate)] }),
+    box(-hx, hx, 0, g(plate), -hz - rim, -hz, "concreteDark", true, { slope: [g(plate), g(lip)] }),
+    box(-hx - rim, -hx, 0, g(plate), -hz, hz, "concreteDark", true, { slopeX: [g(plate), g(lip)] }),
+    box(hx, hx + rim, 0, g(plate), -hz, hz, "concreteDark", true, { slopeX: [g(lip), g(plate)] }),
+    box(hx, hx + rim, 0, g(plate), hz, hz + rim, "concreteDark", true, { hip: { ix: hx, iz: hz, ox: hx + rim, oz: hz + rim, high: g(plate), low: g(lip) } }),
+    box(-hx - rim, -hx, 0, g(plate), hz, hz + rim, "concreteDark", true, { hip: { ix: -hx, iz: hz, ox: -hx - rim, oz: hz + rim, high: g(plate), low: g(lip) } }),
+    box(hx, hx + rim, 0, g(plate), -hz - rim, -hz, "concreteDark", true, { hip: { ix: hx, iz: -hz, ox: hx + rim, oz: -hz - rim, high: g(plate), low: g(lip) } }),
+    box(-hx - rim, -hx, 0, g(plate), -hz - rim, -hz, "concreteDark", true, { hip: { ix: -hx, iz: -hz, ox: -hx - rim, oz: -hz - rim, high: g(plate), low: g(lip) } }),
+    box(-hx + wall, hx - wall, g(0.005), g(0.0068), -hz + wall, hz - wall, "shadow"),
+    box(-hx - 0.004, hx + 0.004, g(h), g(h + roof), -hz - 0.004, hz + 0.004, "concrete", true)
   ];
+
+  function slitFrame(x0, x1, y0, y1, z, outward) {
+    const z0 = outward > 0 ? z : z + outward * 0.0016;
+    const z1 = outward > 0 ? z + outward * 0.0016 : z;
+    bunker.push(box(x0 - 0.002, x1 + 0.002, g(y1), g(y1 + 0.0022), z0, z1, "concreteDark"));
+    bunker.push(box(x0 - 0.002, x1 + 0.002, g(y0 - 0.0022), g(y0), z0, z1, "concreteDark"));
+    bunker.push(box(x0 - 0.0022, x0, g(y0), g(y1), z0, z1, "concreteDark"));
+    bunker.push(box(x1, x1 + 0.0022, g(y0), g(y1), z0, z1, "concreteDark"));
+  }
+
+  function slitFrameSide(z0, z1, y0, y1, x, outward) {
+    const xA = outward > 0 ? x : x + outward * 0.0016;
+    const xB = outward > 0 ? x + outward * 0.0016 : x;
+    bunker.push(box(xA, xB, g(y1), g(y1 + 0.0022), z0 - 0.002, z1 + 0.002, "concreteDark"));
+    bunker.push(box(xA, xB, g(y0 - 0.0022), g(y0), z0 - 0.002, z1 + 0.002, "concreteDark"));
+    bunker.push(box(xA, xB, g(y0), g(y1), z0 - 0.0022, z0, "concreteDark"));
+    bunker.push(box(xA, xB, g(y0), g(y1), z1, z1 + 0.0022, "concreteDark"));
+  }
+
+  function sideWall(x0, x1, outward) {
+    bunker.push(box(x0, x1, 0, g(h), -hz + wall, -0.014, "concrete", true));
+    bunker.push(box(x0, x1, 0, g(h), 0.014, hz - wall, "concrete", true));
+    bunker.push(box(x0, x1, 0, g(slitY0), -0.014, 0.014, "concrete", true));
+    bunker.push(box(x0, x1, g(slitY1), g(h), -0.014, 0.014, "concrete", true));
+    slitFrameSide(-0.014, 0.014, slitY0, slitY1, outward > 0 ? x1 : x0, outward);
+  }
+  sideWall(-hx, -hx + wall, -1);
+  sideWall(hx - wall, hx, 1);
+
+  const zf0 = hz - wall;
+  const zf1 = hz;
+  bunker.push(box(-hx, -door, 0, g(h), zf0, zf1, "concrete", true));
+  bunker.push(box(door, hx, 0, g(h), zf0, zf1, "concrete", true));
+  bunker.push(box(-door, door, g(doorH), g(h), zf0, zf1, "concrete", true));
+  bunker.push(box(-door - 0.0024, -door, g(0.001), g(doorH), zf1, zf1 + 0.0016, "concreteDark"));
+  bunker.push(box(door, door + 0.0024, g(0.001), g(doorH), zf1, zf1 + 0.0016, "concreteDark"));
+  bunker.push(box(-door - 0.0024, door + 0.0024, g(doorH), g(doorH + 0.0024), zf1, zf1 + 0.0016, "concreteDark"));
+
+  const zb0 = -hz;
+  const zb1 = -hz + wall;
+  bunker.push(box(-hx, -0.05, 0, g(h), zb0, zb1, "concrete", true));
+  bunker.push(box(-0.022, 0.022, 0, g(h), zb0, zb1, "concrete", true));
+  bunker.push(box(0.05, hx, 0, g(h), zb0, zb1, "concrete", true));
+  [[-0.05, -0.022], [0.022, 0.05]].forEach(function (span) {
+    bunker.push(box(span[0], span[1], 0, g(slitY0), zb0, zb1, "concrete", true));
+    bunker.push(box(span[0], span[1], g(slitY1), g(h), zb0, zb1, "concrete", true));
+    slitFrame(span[0], span[1], slitY0, slitY1, zb0, -1);
+  });
+
+  const roofTop = h + roof;
+  for (let r = 0; r < 2; r++) {
+    const y0 = g(roofTop - 0.0035 + r * 0.007);
+    const y1 = g(roofTop + 0.008 + r * 0.007);
+    const start = r ? -0.046 : -0.058;
+    for (let x = start; x < 0.05; x += 0.028) {
+      const x0 = Math.max(-0.056, x);
+      const x1 = Math.min(0.056, x + 0.03);
+      if (x1 - x0 < 0.012) continue;
+      bunker.push(box(x0, x1, y0, y1, -0.046, -0.02, "sandbag", true, { shape: "sphere" }));
+    }
+  }
+  parts["army-bunker"] = bunker;
 
   // Barbed wire: coils strung between three stakes.
   const wire = [solid(-0.06, 0.06, 0, g(0.03), -0.016, 0.016)];

@@ -1,5 +1,5 @@
 import { openRoom, makeCode } from "./room.js?v=mp31";
-import { loadLook, cleanLook } from "../look.js?v=look8";
+import { loadLook, cleanLook } from "../look.js?v=look9";
 
 // Bump when the messages below change, so mismatched copies refuse each other.
 export const NET_VERSION = "mp9";
@@ -170,7 +170,7 @@ function createSession(room, code, isHost, options) {
     // ("survival" or "ctf", with each player's team for capture the flag).
     start: function (next) {
       if (!isHost || closed) return;
-      begin({ id: next.id || null, name: next.name, pieces: next.pieces, mode: next.mode || "survival", teams: next.teams || null });
+      begin({ id: next.id || null, name: next.name, pieces: next.pieces, sand: next.sand || null, mode: next.mode || "survival", teams: next.teams || null });
       room.send("start", castle);
     },
     // [x, y, z, yaw, pitch, crouch]

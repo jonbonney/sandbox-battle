@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import * as CANNON from "../../vendor/cannon-es/cannon-es.js";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk60";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
+import { SANDBOX } from "../build/sandbox.js?v=flag52";
 
 const UNIT = PIECE_SIZE.figureHeight / 100;
 // Physics runs in figure units, where the soldier is 100 units tall.
@@ -111,6 +112,41 @@ function makeGround(terrain) {
   return body;
 }
 
+function addStaticBox(world, hx, hy, hz, x, y, z) {
+  const body = new CANNON.Body({
+    mass: 0,
+    collisionFilterGroup: GROUP_GROUND,
+    collisionFilterMask: GROUP_TORSO | GROUP_HEAD | GROUP_ARM | GROUP_LEG
+  });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(hx * SCALE, hy * SCALE, hz * SCALE)));
+  body.position.set(x * SCALE, y * SCALE, z * SCALE);
+  world.addBody(body);
+}
+
+// Wooden frame boards, plus tall walls just outside them so a launched body
+// cannot drop off the map. Living soldiers use the same outer edge.
+function addBounds(world) {
+  const halfW = SANDBOX.width / 2;
+  const halfD = SANDBOX.depth / 2;
+  const wall = SANDBOX.wall;
+  const frameH = SANDBOX.wallHeight;
+  const frameHy = frameH / 2;
+  addStaticBox(world, halfW + wall, frameHy, wall / 2, 0, frameHy, -(halfD + wall / 2));
+  addStaticBox(world, halfW + wall, frameHy, wall / 2, 0, frameHy, halfD + wall / 2);
+  addStaticBox(world, wall / 2, frameHy, halfD, -(halfW + wall / 2), frameHy, 0);
+  addStaticBox(world, wall / 2, frameHy, halfD, halfW + wall / 2, frameHy, 0);
+
+  const boundH = 2;
+  const boundT = 0.24;
+  const boundHy = boundH / 2;
+  const outerX = halfW + wall;
+  const outerZ = halfD + wall;
+  addStaticBox(world, outerX + boundT, boundHy, boundT / 2, 0, boundHy, -(outerZ + boundT / 2));
+  addStaticBox(world, outerX + boundT, boundHy, boundT / 2, 0, boundHy, outerZ + boundT / 2);
+  addStaticBox(world, boundT / 2, boundHy, outerZ + boundT, -(outerX + boundT / 2), boundHy, 0);
+  addStaticBox(world, boundT / 2, boundHy, outerZ + boundT, outerX + boundT / 2, boundHy, 0);
+}
+
 function syncMesh(body) {
   const object = body.object;
   object.position.set(body.position.x / SCALE, body.position.y / SCALE, body.position.z / SCALE);
@@ -139,6 +175,7 @@ export function startRagdoll(avatar, terrain, impulse, rest) {
   scene.attach(avatar.legL);
   scene.attach(avatar.legR);
   scene.attach(avatar.torso);
+  parts.forEach(function (part) { part.userData.outlinePlayer = true; });
   avatar.flags.forEach(function (flag) { flag.visible = false; });
 
   // Shapes are inset from the sockets, so neighbouring pieces can collide
@@ -172,6 +209,7 @@ export function startRagdoll(avatar, terrain, impulse, rest) {
   world.defaultContactMaterial.friction = 0.22;
   world.defaultContactMaterial.restitution = 0.02;
   world.addBody(makeGround(terrain));
+  addBounds(world);
   [torso, head, armL, armR, legL, legR].forEach(function (body) { world.addBody(body); });
 
   const up = [0, 1, 0];

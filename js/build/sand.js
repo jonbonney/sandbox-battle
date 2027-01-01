@@ -261,6 +261,7 @@ export function createSandMaterial(maps, options) {
     depthWrite: settings.depthWrite !== false
   });
   applyTuning(kind, material);
+  material.userData.looseSand = !packed;
   installSandShader(material, packed, settings.sandY == null ? 0.16 : settings.sandY);
   tuned[kind].add(material);
   material.addEventListener("dispose", function () { tuned[kind].delete(material); });
