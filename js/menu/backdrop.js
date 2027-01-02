@@ -1,14 +1,14 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag52";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag57";
 import { drawToon } from "../build/toon.js?v=toon17";
-import { createSandTools } from "../build/bucket.js?v=pk101";
-import { loadCastle } from "../battle/app.js?v=pk315";
-import { createTerrain } from "../battle/terrain.js?v=foot61";
-import { createCtf, TEAMS } from "../battle/ctf.js?v=pk72";
-import { createBots } from "../battle/bots.js?v=pk132";
-import { createRemotePlayers } from "../battle/remote-players.js?v=pk199";
-import { createArsenal } from "../battle/weapons.js?v=ctf91";
-import { STAND_TIME } from "../battle/ragdoll.js?v=rag86";
+import { createSandTools } from "../build/bucket.js?v=pk107";
+import { loadCastle } from "../battle/app.js?v=pk326";
+import { createTerrain } from "../battle/terrain.js?v=foot68";
+import { createCtf, TEAMS } from "../battle/ctf.js?v=pk77";
+import { createBots } from "../battle/bots.js?v=pk139";
+import { createRemotePlayers } from "../battle/remote-players.js?v=pk210";
+import { createArsenal } from "../battle/weapons.js?v=ctf96";
+import { STAND_TIME } from "../battle/ragdoll.js?v=rag96";
 
 const ORBIT_RADIUS = 2.35;
 const ORBIT_HEIGHT = 1.25;
@@ -151,6 +151,7 @@ export function startBackdrop(yard) {
     bots.sync(ctf.state());
 
     const botStun = new Map();
+    const botDown = new Map();
     let poseTimer = 0;
     function pushPoses(dt) {
       poseTimer -= dt;
@@ -168,23 +169,28 @@ export function startBackdrop(yard) {
         if (bots.rising(id)) {
           const waited = (botStun.get(id) || 0) + dt;
           botStun.set(id, waited);
-          if (waited >= STAND_TIME && !teammates.ragdollState(id)) {
+          if ((waited >= STAND_TIME && !teammates.ragdollState(id)) || waited >= STAND_TIME + 1.2) {
             bots.recover(id);
             botStun.delete(id);
+            botDown.delete(id);
             teammates.setKnock(id, null);
           }
           return;
         }
         const rag = teammates.ragdollState(id);
-        if (!rag || !rag.settled) {
+        if (!rag) {
           botStun.set(id, 0);
+          botDown.set(id, 0);
           return;
         }
-        const waited = (botStun.get(id) || 0) + dt;
-        botStun.set(id, waited);
-        if (waited >= 1) {
+        const downFor = (botDown.get(id) || 0) + dt;
+        botDown.set(id, downFor);
+        if (!rag.settled) botStun.set(id, 0);
+        else botStun.set(id, (botStun.get(id) || 0) + dt);
+        if ((botStun.get(id) || 0) >= 1 || downFor >= 3.5) {
           bots.rise(id, { x: rag.x, z: rag.z });
           botStun.set(id, 0);
+          botDown.set(id, 0);
         }
       });
     }

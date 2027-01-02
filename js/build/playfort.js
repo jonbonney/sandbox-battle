@@ -88,6 +88,21 @@ function boardGeometry(w, h, d) {
   return geometry;
 }
 
+// A round rung with the cedar grain running along its length.
+function rungGeometry(radius, length) {
+  const geometry = new THREE.CylinderGeometry(radius, radius, length, 10);
+  const uv = geometry.attributes.uv;
+  const around = Math.PI * 2 * radius;
+  const shiftU = Math.random();
+  const shiftV = Math.random();
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    uv.setXY(i, shiftU + (v * length) / TEXTURE_METERS, shiftV + (u * around) / TEXTURE_METERS);
+  }
+  return geometry;
+}
+
 // A U-shaped plastic chute that follows a smooth drop from the deck to the yard.
 function slideGeometry() {
   const profile = [
@@ -242,7 +257,7 @@ export function addPlayfort(scene, position) {
   });
   for (let i = 1; i <= 5; i++) {
     const t = i / 6;
-    const rung = add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.46, 10), wood));
+    const rung = add(new THREE.Mesh(rungGeometry(0.018, 0.46), wood));
     rung.rotation.z = Math.PI / 2;
     rung.position.set(0, DECK_Y * t, ladderFoot + (HALF + 0.08 - ladderFoot) * t);
   }

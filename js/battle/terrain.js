@@ -1,6 +1,6 @@
-import { SANDBOX, sandHeight } from "../build/sandbox.js?v=flag52";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=pk101";
-import { readSandHeights, sampleSandHeights } from "../build/sculpt.js?v=sculpt25";
+import { SANDBOX, sandHeight } from "../build/sandbox.js?v=flag57";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk107";
+import { readSandHeights, sampleSandHeights } from "../build/sculpt.js?v=sculpt30";
 import { houseHeight } from "../build/house.js?v=mp31";
 import { bridgeSpan, bridgeDeck, bridgeSupports, bridgeLadders } from "../build/bridge.js?v=bridge4";
 import { boxParts as packParts } from "../build/box-pieces.js?v=pk32";
@@ -30,7 +30,7 @@ export function createTerrain(pieces, sand) {
   const halfD = SANDBOX.depth / 2;
   const footStep = (Math.PI * 2) / P.footCount;
   const reach = {
-    tower: P.towerRadius,
+    tower: P.towerRadius + (P.towerRadius - P.towerTop) * (P.baseDrop / P.towerHeight),
     wall: P.wallRadius,
     ramp: Math.hypot(P.rampWidth, P.rampLength) / 2,
     hill: P.hillRadius,
@@ -80,9 +80,26 @@ export function createTerrain(pieces, sand) {
     shapes.push(shape);
   });
 
-  function frustum(r, top, radius, height) {
-    if (r <= top) return height;
-    return height * (radius - r) / (radius - top);
+  // Highest packed-sand surface at radius r, including the buried skirt.
+  function towerTopAt(r) {
+    const slope = (P.towerRadius - P.towerTop) / P.towerHeight;
+    const bottom = P.towerRadius + slope * P.baseDrop;
+    if (r > bottom) return -Infinity;
+    if (r <= P.towerTop) return P.towerHeight;
+    return P.towerHeight - (r - P.towerTop) / slope;
+  }
+
+  function wallTopAt(r) {
+    const fillet = P.wallFillet;
+    const taperH = P.wallHeight - fillet;
+    const inner = P.wallTop - fillet;
+    if (r > P.wallRadius) return -Infinity;
+    if (r <= inner) return P.wallHeight;
+    if (r <= P.wallTop) {
+      const dx = r - inner;
+      return taperH + Math.sqrt(Math.max(0, fillet * fillet - dx * dx));
+    }
+    return taperH * (P.wallRadius - r) / (P.wallRadius - P.wallTop);
   }
 
   // Seen from height `from`: the roof if you're up on it, the wall top where the
@@ -214,15 +231,18 @@ export function createTerrain(pieces, sand) {
   function pieceHeight(s, dx, dz, from) {
     const r = Math.hypot(dx, dz);
     if (s.type === "tower") {
-      let h = frustum(r, P.towerTop, P.towerRadius, P.towerHeight);
+      let h = towerTopAt(r);
       if (r <= P.footOuter && r >= P.footOuter - P.footDepth) {
         const angle = Math.atan2(-dz, dx);
         const offset = angle - Math.round(angle / footStep) * footStep;
         if (Math.abs(offset) <= P.footArc / 2) h = P.towerHeight - 0.002 + P.footHeight;
       }
-      return base + s.lift + h;
+      return h > -Infinity ? base + s.lift + h : -Infinity;
     }
-    if (s.type === "wall") return base + s.lift + frustum(r, P.wallTop, P.wallRadius, P.wallHeight);
+    if (s.type === "wall") {
+      const h = wallTopAt(r);
+      return h > -Infinity ? base + s.lift + h : -Infinity;
+    }
     if (s.type === "hill") return base + s.lift + s.height * 0.5 * (1 + Math.cos(Math.PI * r / P.hillRadius));
     if (s.type === "npc") return SANDBOX.sandY + (s.lift || floorAt(s.x, s.z)) + P.figureHeight;
 
@@ -364,11 +384,23 @@ export function createTerrain(pieces, sand) {
     return floor + P.hut.wall + P.hut.rise * (1 - az / hutHalf);
   }
 
+  let castleRev = 0;
+
   // Switches a piece from its stamped shape to a carved voxel grid.
   function useGrid(record, grid) {
     shapes.forEach(function (s) {
       if (s.type === record.type && s.x === record.x && s.z === record.z) s.grid = grid;
     });
+  }
+
+  // Cached ragdoll boxes for a tower or wall after it has been blasted.
+  function setCastleCollision(record, boxes) {
+    shapes.forEach(function (s) {
+      if (s.type !== record.type || s.x !== record.x || s.z !== record.z || !s.grid) return;
+      s.grid.carved = true;
+      s.grid.boxes = boxes;
+    });
+    castleRev++;
   }
 
   function clearGrid(record) {
@@ -377,5 +409,15 @@ export function createTerrain(pieces, sand) {
     });
   }
 
-  return { heightAt: heightAt, surfaceAt: surfaceAt, headroom: headroom, canClimb: canClimb, useGrid: useGrid, clearGrid: clearGrid };
+  return {
+    heightAt: heightAt,
+    surfaceAt: surfaceAt,
+    headroom: headroom,
+    canClimb: canClimb,
+    useGrid: useGrid,
+    clearGrid: clearGrid,
+    setCastleCollision: setCastleCollision,
+    shapes: shapes,
+    get castleRev() { return castleRev; }
+  };
 }

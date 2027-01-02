@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
-import { SANDBOX } from "../build/sandbox.js?v=flag52";
-import { createPlayer } from "./player.js?v=pk94";
-import { TEAMS, otherTeam } from "./ctf.js?v=pk72";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk107";
+import { SANDBOX } from "../build/sandbox.js?v=flag57";
+import { createPlayer } from "./player.js?v=pk100";
+import { TEAMS, otherTeam } from "./ctf.js?v=pk77";
 import { randomLoadout, weaponIndex } from "./loadout.js?v=load3";
 
 const FIGURE = PIECE_SIZE.figureHeight;
@@ -270,7 +270,7 @@ export function createBots(options) {
           x: bot.body.position.x,
           y: bot.body.position.y,
           z: bot.body.position.z,
-          prone: !!(bot.stunned && !bot.rising)
+          prone: !!bot.stunned
         });
       }
     });

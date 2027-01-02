@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { SANDBOX } from "../build/sandbox.js?v=flag57";
 import { stereoPan } from "./sounds.js?v=foot12";
 
 // Insect types. Sizes are toy scale: a worker ant is a bit shorter than the soldier is tall.

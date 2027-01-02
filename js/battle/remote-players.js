@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { npcParts, createWornHat } from "../build/npc.js?v=look65";
 import { cleanLook } from "../look.js?v=look9";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk107";
 import { createViewModels } from "./viewmodels.js?v=arsenal21";
-import { createFlagModel } from "./flag.js?v=pk65";
-import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag86";
+import { createFlagModel } from "./flag.js?v=pk70";
+import { startRagdoll, resumeRagdoll, stepRagdoll, stopRagdoll, ragdollSettled, beginStand, stepStand } from "./ragdoll.js?v=rag96";
 
 
 // Teammates drawn a little in the past so their 20 Hz poses blend smoothly.
@@ -777,13 +777,16 @@ export function createRemotePlayers(options) {
               avatar.ragdoll.stand.z = pelvis.z;
               avatar.ragdoll.stand.yaw = yaw;
               avatar.standHold = avatar.ragdoll.stand;
-            }
+            } else if (avatar.ragdoll) stopRagdoll(avatar);
           } else if (!latest[6]) stopRagdoll(avatar);
         }
         if (avatar.ragdoll && avatar.ragdoll.stand) {
           if (stepStand(avatar, dt)) stopRagdoll(avatar);
           const pelvis = avatar.ragdoll && avatar.ragdoll.pts.pelvis;
           if (pelvis) avatar.tag.position.set(pelvis.x - avatar.group.position.x, pelvis.y - avatar.group.position.y + 0.02, pelvis.z - avatar.group.position.z);
+        } else if (avatar.ragdoll && !avatar.ragdoll.stand) {
+          // Stand never started: keep the fallen pose moving instead of freezing it.
+          stepRagdoll(avatar.ragdoll, dt);
         }
         if (!avatar.ragdoll) {
           avatar.knock = null;
@@ -873,8 +876,7 @@ export function createRemotePlayers(options) {
   }
 
   function poseBody(avatar) {
-    const pose = latestPose(avatar);
-    if (pose && pose[6] && avatar.ragdoll && !avatar.ragdoll.stand) {
+    if (avatar.ragdoll) {
       avatar.ragdoll.parts.forEach(function (part) { part.updateMatrixWorld(true); });
       return;
     }
@@ -952,7 +954,7 @@ export function createRemotePlayers(options) {
       const pose = latestPose(avatar);
       if (!avatar.group.visible || !pose || corpsePose(pose)) return;
       if (filter && !filter(avatar.id)) return;
-      if (pose[6] && avatar.ragdoll && !avatar.ragdoll.stand) {
+      if (avatar.ragdoll) {
         avatar.ragdoll.parts.forEach(function (part) {
           part.updateMatrixWorld(true);
           targets.push(part);
@@ -986,7 +988,7 @@ export function createRemotePlayers(options) {
       let x = avatar.group.position.x;
       let y = avatar.group.position.y + PIECE_SIZE.figureHeight * 0.5;
       let z = avatar.group.position.z;
-      if (pose[6] && avatar.ragdoll) {
+      if (avatar.ragdoll) {
         x = avatar.ragdoll.pts.pelvis.x;
         y = avatar.ragdoll.pts.pelvis.y;
         z = avatar.ragdoll.pts.pelvis.z;
@@ -1012,7 +1014,7 @@ export function createRemotePlayers(options) {
       if (avatar.id === corpseId) return;
       const p = latestPose(avatar);
       if (!p || corpsePose(p)) return;
-      if (p[6] && avatar.ragdoll) {
+      if (avatar.ragdoll) {
         const pelvis = avatar.ragdoll.pts.pelvis;
         out.push({
           id: avatar.id,

@@ -1,4 +1,4 @@
-import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp32";
+import { getSandTuning, setSandTuning, resetSandTuning } from "./sand.js?v=mp36";
 import {
   flagHoldSnapshot, setFlagHold, resetFlagHold, setDebugHold, debugHoldColor,
   debugTeamInfo, setDebugTeamSize, debugSpectateInfo, setDebugSpectate
@@ -32,6 +32,19 @@ const SLIDERS = [
   { key: "rim", label: "Edge glow", min: 0, max: 4, step: 0.05 },
   { key: "detailFar", label: "Grain fade distance", min: 0.4, max: 6, step: 0.05 },
   { key: "baseShade", label: "Damp base shading", min: 0, max: 3, step: 0.05 }
+];
+const RIPPLE_SLIDERS = [
+  { key: "pattern", label: "Ripple pattern", min: 0, max: 2, step: 0.05 },
+  { key: "drift", label: "Ripple drift", min: 0, max: 0.4, step: 0.005 },
+  { key: "patternScale", label: "Pattern scale", min: 0.5, max: 16, step: 0.1 },
+  { key: "rippleFreq", label: "Ripple frequency", min: 0.5, max: 24, step: 0.1 },
+  { key: "warp", label: "Warp amount", min: 0, max: 2, step: 0.02 },
+  { key: "warpScale", label: "Warp scale", min: 0.2, max: 8, step: 0.05 },
+  { key: "bandWarp", label: "Band warp", min: 0, max: 6, step: 0.05 },
+  { key: "bandSoft", label: "Band softness", min: 0.02, max: 0.5, step: 0.01 },
+  { key: "grain", label: "Fine grain", min: 0, max: 1, step: 0.02 },
+  { key: "grainFreq", label: "Fine grain size", min: 4, max: 80, step: 0.5 },
+  { key: "angle", label: "Ripple angle", min: 0, max: 180, step: 1 }
 ];
 const KINDS = [
   { kind: "loose", title: "Loose sand (bed and hills)" },
@@ -76,7 +89,8 @@ function build() {
     inputs.push({ kind: group.kind, key: "color", input: colorInput, output: colorOut });
     section.appendChild(colorRow);
 
-    SLIDERS.forEach(function (s) {
+    const sliders = group.kind === "loose" ? SLIDERS.concat(RIPPLE_SLIDERS) : SLIDERS;
+    sliders.forEach(function (s) {
       const row = document.createElement("label");
       row.className = "sand-debug-row";
       row.innerHTML = "<span>" + s.label + '</span><input type="range"><output></output>';

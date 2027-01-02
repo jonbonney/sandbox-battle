@@ -92,9 +92,9 @@ export function createSandMaps() {
 // The look of the two kinds of sand: loose (the bed and hills) and packed (the
 // stamped pieces). The debug panel (` key) edits these live; tweaks are kept in
 // the browser until reset.
-const TUNING_KEY = "sandbox-battle.sand-tuning";
+const TUNING_KEY = "sandbox-battle.sand-tuning2";
 export const SAND_DEFAULTS = {
-  loose: { color: "#ffe4ae", roughness: 0.96, normal: 0.12, grainScale: GRAIN_SCALE, grainTint: 0.075, grainRough: 0.05, wash: 1, rim: 1, detailFar: 1.65, baseShade: 0 },
+  loose: { color: "#ffe4ae", roughness: 0.96, normal: 0.12, grainScale: GRAIN_SCALE, grainTint: 0.075, grainRough: 0.05, wash: 1, rim: 1, detailFar: 1.65, baseShade: 0, pattern: 0.15, drift: 0.06, patternScale: 16, rippleFreq: 6.7, warp: 0.46, warpScale: 2, bandWarp: 2, bandSoft: 0.2, grain: 0.3, grainFreq: 30, angle: 0 },
   packed: { color: "#f2d096", roughness: 0.86, normal: 0.075, grainScale: GRAIN_SCALE, grainTint: 0.045, grainRough: 0.05, wash: 1, rim: 1, detailFar: 1.65, baseShade: 1 }
 };
 
@@ -119,13 +119,14 @@ function loadTuning() {
 const tuning = loadTuning();
 const tuned = { loose: new Set(), packed: new Set() };
 // Shared by every material of a kind, so one change shows on all of them.
+const sandTime = { value: 0 };
 const uniforms = {
-  loose: makeUniforms(tuning.loose),
-  packed: makeUniforms(tuning.packed)
+  loose: makeUniforms(tuning.loose, false),
+  packed: makeUniforms(tuning.packed, true)
 };
 
-function makeUniforms(t) {
-  return {
+function makeUniforms(t, packed) {
+  const shared = {
     uSandScale: { value: t.grainScale },
     uGrainTint: { value: t.grainTint },
     uGrainRough: { value: t.grainRough },
@@ -134,6 +135,24 @@ function makeUniforms(t) {
     uDetailFar: { value: t.detailFar },
     uBaseShade: { value: t.baseShade }
   };
+  if (packed) return shared;
+  shared.uSandPattern = { value: t.pattern };
+  shared.uSandDrift = { value: t.drift };
+  shared.uPatternScale = { value: t.patternScale };
+  shared.uRippleFreq = { value: t.rippleFreq };
+  shared.uWarp = { value: t.warp };
+  shared.uWarpScale = { value: t.warpScale };
+  shared.uBandWarp = { value: t.bandWarp };
+  shared.uBandSoft = { value: t.bandSoft };
+  shared.uSandGrain = { value: t.grain };
+  shared.uGrainFreq = { value: t.grainFreq };
+  shared.uRippleAngle = { value: t.angle * Math.PI / 180 };
+  shared.uSandTime = sandTime;
+  return shared;
+}
+
+export function updateSandTime(elapsed) {
+  sandTime.value = elapsed;
 }
 
 function applyTuning(kind, material) {
@@ -159,6 +178,19 @@ export function setSandTuning(kind, key, value) {
   u.uRim.value = t.rim;
   u.uDetailFar.value = t.detailFar;
   u.uBaseShade.value = t.baseShade;
+  if (u.uSandPattern) {
+    u.uSandPattern.value = t.pattern;
+    u.uSandDrift.value = t.drift;
+    u.uPatternScale.value = t.patternScale;
+    u.uRippleFreq.value = t.rippleFreq;
+    u.uWarp.value = t.warp;
+    u.uWarpScale.value = t.warpScale;
+    u.uBandWarp.value = t.bandWarp;
+    u.uBandSoft.value = t.bandSoft;
+    u.uSandGrain.value = t.grain;
+    u.uGrainFreq.value = t.grainFreq;
+    u.uRippleAngle.value = t.angle * Math.PI / 180;
+  }
   tuned[kind].forEach(function (material) { applyTuning(kind, material); });
   try {
     localStorage.setItem(TUNING_KEY, JSON.stringify(tuning));
@@ -192,6 +224,58 @@ function installSandShader(material, packed, sandY) {
         #include <worldpos_vertex>
         vSandWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       `);
+    const rippleUniforms = packed ? "" : `
+        uniform float uSandPattern;
+        uniform float uSandDrift;
+        uniform float uPatternScale;
+        uniform float uRippleFreq;
+        uniform float uWarp;
+        uniform float uWarpScale;
+        uniform float uBandWarp;
+        uniform float uBandSoft;
+        uniform float uSandGrain;
+        uniform float uGrainFreq;
+        uniform float uRippleAngle;
+        uniform float uSandTime;
+        float hash31(vec3 p) {
+          p = fract(p * 0.1031);
+          p += dot(p, p.zyx + 31.32);
+          return fract((p.x + p.y) * p.z);
+        }
+        float noise3(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          vec3 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash31(i), hash31(i + vec3(1, 0, 0)), u.x), mix(hash31(i + vec3(0, 1, 0)), hash31(i + vec3(1, 1, 0)), u.x), u.y),
+            mix(mix(hash31(i + vec3(0, 0, 1)), hash31(i + vec3(1, 0, 1)), u.x), mix(hash31(i + vec3(0, 1, 1)), hash31(i + vec3(1, 1, 1)), u.x), u.y),
+            u.z);
+        }
+        float fbm3(vec3 p, int oct) {
+          float s = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 8; i++) {
+            if (i >= oct) break;
+            s += a * noise3(p);
+            p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+            a *= 0.5;
+          }
+          return s;
+        }
+    `;
+    const rippleShade = packed ? "" : `
+        // Procedural sand, using the demo wood shader's warped bands and grain.
+        vec3 sandP = vSandWorldPos * uPatternScale;
+        float warp = fbm3(sandP * uWarpScale, 3);
+        vec2 warped = sandP.xz + vec2(warp, fbm3(sandP * uWarpScale + vec3(3.1, 1.7, 0.4), 3)) * uWarp;
+        vec2 dir = -vec2(cos(uRippleAngle), sin(uRippleAngle));
+        float bands = dot(warped, dir) * uRippleFreq + fbm3(sandP * 3.0, 3) * uBandWarp;
+        float ring = fract(bands - uSandTime * uSandDrift);
+        float sandGrain = noise3(sandP * uGrainFreq);
+        float soft = max(uBandSoft, 0.02);
+        float shade = smoothstep(0.5 - soft, 0.5 + soft, ring) * (1.0 - uSandGrain + uSandGrain * sandGrain);
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.06, 1.02, 0.94), vec3(0.78, 0.70, 0.54), shade), uSandPattern);
+    `;
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `
         #include <common>
@@ -205,6 +289,7 @@ function installSandShader(material, packed, sandY) {
         uniform float uRim;
         uniform float uDetailFar;
         uniform float uBaseShade;
+        ${rippleUniforms}
       `)
       .replace("#include <map_fragment>", `
         // Keep the wash continuous where the loose bed meets a hill.
@@ -214,6 +299,7 @@ function installSandShader(material, packed, sandY) {
         // Darker, damper sand where a piece meets the bed.
         float rise = smoothstep(uSandY, uSandY + 0.045, vSandWorldPos.y);
         diffuseColor.rgb *= mix(vec3(1.0) - uBaseShade * vec3(0.10, 0.15, 0.20), vec3(1.0), rise);
+        ${rippleShade}
       `)
       .replace("#include <normal_fragment_maps>", `
         // Keep the mesh's smooth lighting. Project only the fine detail onto each axis.
@@ -262,6 +348,7 @@ export function createSandMaterial(maps, options) {
   });
   applyTuning(kind, material);
   material.userData.looseSand = !packed;
+  material.customProgramCacheKey = function () { return packed ? "sand-packed3" : "sand-wood-loose4"; };
   installSandShader(material, packed, settings.sandY == null ? 0.16 : settings.sandY);
   tuned[kind].add(material);
   material.addEventListener("dispose", function () { tuned[kind].delete(material); });

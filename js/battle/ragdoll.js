@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import * as CANNON from "../../vendor/cannon-es/cannon-es.js";
-import { PIECE_SIZE } from "../build/bucket.js?v=pk101";
-import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { PIECE_SIZE } from "../build/bucket.js?v=pk107";
+import { SANDBOX } from "../build/sandbox.js?v=flag57";
 
 const UNIT = PIECE_SIZE.figureHeight / 100;
 // Physics runs in figure units, where the soldier is 100 units tall.
@@ -147,6 +147,94 @@ function addBounds(world) {
   addStaticBox(world, boundT / 2, boundHy, outerZ + boundT, outerX + boundT / 2, boundHy, 0);
 }
 
+function addShapeBody(world, shape, x, y, z, yaw) {
+  const body = new CANNON.Body({
+    mass: 0,
+    collisionFilterGroup: GROUP_GROUND,
+    collisionFilterMask: GROUP_TORSO | GROUP_HEAD | GROUP_ARM | GROUP_LEG
+  });
+  body.addShape(shape);
+  body.position.set(x * SCALE, y * SCALE, z * SCALE);
+  if (yaw) body.quaternion.setFromEuler(0, yaw, 0);
+  world.addBody(body);
+  return body;
+}
+
+// Towers and walls are solid frustums, including the buried skirt.
+// One or two cylinders per piece keeps ragdoll physics cheap.
+function addCastleSolid(world, s) {
+  const baseY = SANDBOX.sandY - PIECE_SIZE.sandInset + (s.lift || 0);
+  if (s.type === "tower") {
+    const slope = (PIECE_SIZE.towerRadius - PIECE_SIZE.towerTop) / PIECE_SIZE.towerHeight;
+    const bottom = PIECE_SIZE.towerRadius + slope * PIECE_SIZE.baseDrop;
+    const height = PIECE_SIZE.baseDrop + PIECE_SIZE.towerHeight;
+    return addShapeBody(
+      world,
+      new CANNON.Cylinder(PIECE_SIZE.towerTop * SCALE, bottom * SCALE, height * SCALE, 12),
+      s.x,
+      baseY + (PIECE_SIZE.towerHeight - PIECE_SIZE.baseDrop) / 2,
+      s.z
+    );
+  }
+  const body = addShapeBody(
+    world,
+    new CANNON.Cylinder(PIECE_SIZE.wallRadius * SCALE, PIECE_SIZE.wallRadius * SCALE, PIECE_SIZE.baseDrop * SCALE, 10),
+    s.x,
+    baseY - PIECE_SIZE.baseDrop / 2,
+    s.z
+  );
+  body.addShape(
+    new CANNON.Cylinder(PIECE_SIZE.wallTop * SCALE, PIECE_SIZE.wallRadius * SCALE, PIECE_SIZE.wallHeight * SCALE, 10),
+    new CANNON.Vec3(0, (PIECE_SIZE.baseDrop + PIECE_SIZE.wallHeight) / 2 * SCALE, 0)
+  );
+  return body;
+}
+
+// After a blast, one static body holds the cached merged boxes for that piece.
+function addCastleBoxes(world, s) {
+  const boxes = s.grid && s.grid.boxes;
+  if (!boxes || !boxes.length) return null;
+  const body = new CANNON.Body({
+    mass: 0,
+    collisionFilterGroup: GROUP_GROUND,
+    collisionFilterMask: GROUP_TORSO | GROUP_HEAD | GROUP_ARM | GROUP_LEG
+  });
+  const yaw = Math.atan2(s.sin, s.cos);
+  body.position.set(s.x * SCALE, s.grid.baseY * SCALE, s.z * SCALE);
+  if (yaw) body.quaternion.setFromEuler(0, yaw, 0);
+  boxes.forEach(function (box) {
+    body.addShape(
+      new CANNON.Box(new CANNON.Vec3(box.hx * SCALE, box.hy * SCALE, box.hz * SCALE)),
+      new CANNON.Vec3(box.x * SCALE, box.y * SCALE, box.z * SCALE)
+    );
+  });
+  world.addBody(body);
+  return body;
+}
+
+function addCastles(world, terrain) {
+  const bodies = [];
+  if (!terrain || !terrain.shapes) return bodies;
+  terrain.shapes.forEach(function (s) {
+    if (s.type !== "tower" && s.type !== "wall") return;
+    if (s.grid && s.grid.carved) {
+      const body = addCastleBoxes(world, s);
+      if (body) bodies.push(body);
+      return;
+    }
+    const body = addCastleSolid(world, s);
+    if (body) bodies.push(body);
+  });
+  return bodies;
+}
+
+function refreshCastles(rag) {
+  if (!rag.terrain || rag.castleRev === rag.terrain.castleRev) return;
+  rag.castles.forEach(function (body) { rag.world.removeBody(body); });
+  rag.castles = addCastles(rag.world, rag.terrain);
+  rag.castleRev = rag.terrain.castleRev;
+}
+
 function syncMesh(body) {
   const object = body.object;
   object.position.set(body.position.x / SCALE, body.position.y / SCALE, body.position.z / SCALE);
@@ -210,6 +298,7 @@ export function startRagdoll(avatar, terrain, impulse, rest) {
   world.defaultContactMaterial.restitution = 0.02;
   world.addBody(makeGround(terrain));
   addBounds(world);
+  const castles = addCastles(world, terrain);
   [torso, head, armL, armR, legL, legR].forEach(function (body) { world.addBody(body); });
 
   const up = [0, 1, 0];
@@ -251,7 +340,10 @@ export function startRagdoll(avatar, terrain, impulse, rest) {
     rest: rest,
     parts: parts,
     pts: { pelvis: pelvis },
-    accum: 0
+    accum: 0,
+    terrain: terrain,
+    castles: castles,
+    castleRev: terrain ? terrain.castleRev : 0
   };
   syncBodies(avatar.ragdoll);
   return avatar.ragdoll;
@@ -267,6 +359,7 @@ function syncBodies(rag) {
 
 export function stepRagdoll(rag, dt) {
   if (!rag) return;
+  refreshCastles(rag);
   rag.accum += Math.min(dt, 0.05);
   let steps = 0;
   while (rag.accum >= STEP && steps < 3) {
@@ -277,7 +370,8 @@ export function stepRagdoll(rag, dt) {
   syncBodies(rag);
 }
 
-// Settled once the body is down on the ground and barely moving.
+// Settled once the body is down and barely moving. The height check is loose:
+// a body on the frame or a wall can sit well above the sand under its pelvis.
 export function ragdollSettled(rag, terrain) {
   if (!rag || rag.stand) return false;
   const p = rag.pts.pelvis;
@@ -285,7 +379,9 @@ export function ragdollSettled(rag, terrain) {
   const body = rag.bodies[0];
   const vy = Math.abs(body.velocity.y) / SCALE;
   const speed = body.velocity.length() / SCALE;
-  return p.y <= ground + 0.03 && vy < 0.15 && speed < 0.25;
+  const still = vy < 0.15 && speed < 0.25;
+  const asleep = body.sleepState === CANNON.Body.SLEEPING;
+  return (still || asleep) && p.y <= ground + 0.22;
 }
 
 // How long a surviving soldier takes to rise from the ragdoll back to their feet.

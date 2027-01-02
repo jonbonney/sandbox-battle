@@ -1,5 +1,5 @@
-import { SANDBOX } from "../build/sandbox.js?v=flag52";
-import { createFlagModel } from "./flag.js?v=pk65";
+import { SANDBOX } from "../build/sandbox.js?v=flag57";
+import { createFlagModel } from "./flag.js?v=pk70";
 
 // Capture the flag: Shovelers start on the -x end of the box, Bucketheads on +x
 // (the short sides). At halftime the teams switch ends. Each team's flag starts

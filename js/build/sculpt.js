@@ -1,4 +1,4 @@
-import { SANDBOX, sandHeight } from "./sandbox.js?v=flag52";
+import { SANDBOX, sandHeight } from "./sandbox.js?v=flag57";
 
 // Sand mesh is PlaneGeometry(width, depth, 144, 108), rotated onto XZ.
 export const SAND_COLS = 145;

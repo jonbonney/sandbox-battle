@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { SANDBOX } from "../build/sandbox.js?v=flag57";
 
 const ORBIT_SPEED = 0.055;
 const FOLLOW = 0.38;

@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact } from "./sand.js?v=mp32";
-import "./sand-debug.js?v=flag48";
+import { createSandMaps, createSandMaterial, createSkyEnvironment, refreshSandContact, updateSandTime } from "./sand.js?v=mp36";
+import "./sand-debug.js?v=flag52";
 import { addSandDetails } from "./sand-details.js?v=shell1";
 import { createSandWater } from "./sand-water.js?v=water3";
 import { addYardGrass } from "./grass.js?v=grass2";
-import { addPlayfort } from "./playfort.js?v=mp31";
+import { addPlayfort } from "./playfort.js?v=mp32";
 import { addPicketFence } from "./picket-fence.js?v=mp31";
 import { addHouse, HOUSE } from "./house.js?v=mp31";
 
@@ -373,6 +373,7 @@ export function createSandboxWorld(renderer, options) {
       refreshSandContact(sand, pieces || []);
     },
     update: function (elapsed) {
+      updateSandTime(elapsed);
       yardGrass.update(elapsed);
       playfort.update(elapsed);
     },

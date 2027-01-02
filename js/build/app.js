@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=flag52";
+import { createSandboxWorld, SANDBOX } from "./sandbox.js?v=flag57";
 import { drawToon } from "./toon.js?v=toon17";
 import { createFlyCamera } from "./fly-camera.js?v=mp31";
-import { createSandTools } from "./bucket.js?v=pk101";
+import { createSandTools } from "./bucket.js?v=pk107";
 import { createInventory } from "./inventory.js?v=pk15";
 
 const THUMB_WIDTH = 320;

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SANDBOX } from "../build/sandbox.js?v=flag52";
+import { SANDBOX } from "../build/sandbox.js?v=flag57";
 
 export const FLAG_HEALTH = 150;
 const POLE_HEIGHT = 0.075;

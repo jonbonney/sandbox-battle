@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PIECE_SIZE as P } from "../build/bucket.js?v=pk101";
+import { PIECE_SIZE as P } from "../build/bucket.js?v=pk107";
 
 // Packed sand pieces become voxel grids at the start of the round.
 // Holes are subtracted from the grid and the mesh is rebuilt from it, so the
@@ -22,6 +22,29 @@ function frustum(r, y, bottom, top, height, drop) {
   return Math.max(side, -skirt - y, y - height);
 }
 
+// Wall lathe: vertical skirt, slight taper, then a quarter-round top.
+function wallDistance(x, y, z) {
+  const r = Math.hypot(x, z);
+  const drop = P.baseDrop;
+  const fillet = P.wallFillet;
+  const taperH = P.wallHeight - fillet;
+  const inner = P.wallTop - fillet;
+  const yy = Math.max(-drop, Math.min(P.wallHeight, y));
+  let radius;
+  let slope = 0;
+  if (yy <= 0) radius = P.wallRadius;
+  else if (yy <= taperH) {
+    slope = (P.wallRadius - P.wallTop) / taperH;
+    radius = P.wallRadius - slope * yy;
+  } else {
+    const dy = yy - taperH;
+    radius = inner + Math.sqrt(Math.max(0, fillet * fillet - dy * dy));
+    slope = dy / Math.max(1e-6, radius - inner);
+  }
+  const side = (r - radius) / Math.sqrt(1 + slope * slope);
+  return Math.max(side, -drop - y, y - P.wallHeight);
+}
+
 // Signed distance (negative inside) for each packed piece in its own frame,
 // matching the meshes the bucket stamps.
 const SHAPES = {
@@ -40,13 +63,11 @@ const SHAPES = {
     }
   },
   wall: {
-    halfX: P.wallRadius + (P.wallRadius - P.wallTop) * (P.baseDrop / P.wallHeight),
-    halfZ: P.wallRadius + (P.wallRadius - P.wallTop) * (P.baseDrop / P.wallHeight),
+    halfX: P.wallRadius,
+    halfZ: P.wallRadius,
     height: P.wallHeight,
     drop: P.baseDrop,
-    distance: function (x, y, z) {
-      return frustum(Math.hypot(x, z), y, P.wallRadius, P.wallTop, P.wallHeight, P.baseDrop);
-    }
+    distance: wallDistance
   },
   ramp: {
     halfX: P.rampWidth / 2,
@@ -364,6 +385,82 @@ function surfaceAt(grid, lx, lz, fromY) {
   return -Infinity;
 }
 
+// Coarse occupancy, merged into as few boxes as the remaining sand allows.
+// Ragdolls use these only after a piece has been carved.
+const COLLIDE_CELL = 0.024;
+
+function collisionBoxes(grid) {
+  const x1 = grid.x0 + (grid.nx - 1) * VOXEL;
+  const y1 = grid.y0 + (grid.ny - 1) * VOXEL;
+  const z1 = grid.z0 + (grid.nz - 1) * VOXEL;
+  const nx = Math.max(1, Math.ceil((x1 - grid.x0) / COLLIDE_CELL));
+  const ny = Math.max(1, Math.ceil((y1 - grid.y0) / COLLIDE_CELL));
+  const nz = Math.max(1, Math.ceil((z1 - grid.z0) / COLLIDE_CELL));
+  const occ = new Uint8Array(nx * ny * nz);
+  const strideY = grid.nx;
+  const strideZ = grid.nx * grid.ny;
+  for (let k = 0; k < grid.nz; k++) {
+    for (let j = 0; j < grid.ny; j++) {
+      for (let i = 0; i < grid.nx; i++) {
+        if (grid.data[i + strideY * j + strideZ * k] >= 0) continue;
+        const cx = Math.min(nx - 1, Math.floor((grid.x0 + i * VOXEL - grid.x0) / COLLIDE_CELL));
+        const cy = Math.min(ny - 1, Math.floor((grid.y0 + j * VOXEL - grid.y0) / COLLIDE_CELL));
+        const cz = Math.min(nz - 1, Math.floor((grid.z0 + k * VOXEL - grid.z0) / COLLIDE_CELL));
+        occ[cx + nx * (cy + ny * cz)] = 1;
+      }
+    }
+  }
+
+  const seen = new Uint8Array(occ.length);
+  const boxes = [];
+  function filled(x, y, z) {
+    if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) return false;
+    const n = x + nx * (y + ny * z);
+    return occ[n] && !seen[n];
+  }
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        if (!filled(x, y, z)) continue;
+        let x2 = x;
+        while (filled(x2 + 1, y, z)) x2++;
+        let y2 = y;
+        growY: while (y2 + 1 < ny) {
+          for (let xx = x; xx <= x2; xx++) if (!filled(xx, y2 + 1, z)) break growY;
+          y2++;
+        }
+        let z2 = z;
+        growZ: while (z2 + 1 < nz) {
+          for (let yy = y; yy <= y2; yy++) {
+            for (let xx = x; xx <= x2; xx++) if (!filled(xx, yy, z2 + 1)) break growZ;
+          }
+          z2++;
+        }
+        for (let zz = z; zz <= z2; zz++) {
+          for (let yy = y; yy <= y2; yy++) {
+            for (let xx = x; xx <= x2; xx++) seen[xx + nx * (yy + ny * zz)] = 1;
+          }
+        }
+        const bx0 = grid.x0 + x * COLLIDE_CELL;
+        const by0 = grid.y0 + y * COLLIDE_CELL;
+        const bz0 = grid.z0 + z * COLLIDE_CELL;
+        const bx1 = Math.min(x1, grid.x0 + (x2 + 1) * COLLIDE_CELL);
+        const by1 = Math.min(y1, grid.y0 + (y2 + 1) * COLLIDE_CELL);
+        const bz1 = Math.min(z1, grid.z0 + (z2 + 1) * COLLIDE_CELL);
+        boxes.push({
+          x: (bx0 + bx1) / 2,
+          y: (by0 + by1) / 2,
+          z: (bz0 + bz1) / 2,
+          hx: (bx1 - bx0) / 2,
+          hy: (by1 - by0) / 2,
+          hz: (bz1 - bz0) / 2
+        });
+      }
+    }
+  }
+  return boxes;
+}
+
 // Whether any sand fills the span between two heights at (lx, lz).
 function solidBetween(grid, lx, lz, y0, y1) {
   const gx = (lx - grid.x0) / VOXEL;
@@ -396,10 +493,12 @@ export function createCarver(options) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     object.add(mesh);
-    const state = { grid: grid, mesh: mesh, originals: originals };
+    const state = { grid: grid, mesh: mesh, originals: originals, record: record, carved: false };
     states.set(object, state);
     terrain.useGrid(record, {
       baseY: object.position.y,
+      carved: false,
+      boxes: null,
       surface: function (lx, lz, fromY) { return surfaceAt(grid, lx, lz, fromY); },
       solid: function (lx, lz, y0, y1) { return solidBetween(grid, lx, lz, y0, y1); }
     });
@@ -430,11 +529,13 @@ export function createCarver(options) {
       const shape = SHAPES[record.type];
       const ox = Math.max(0, Math.abs(local.x) - shape.halfX);
       const oz = Math.max(0, Math.abs(local.z) - shape.halfZ);
-      const oy = Math.max(0, -local.y, local.y - shape.height);
+      const drop = shape.drop || 0;
+      const oy = Math.max(0, -drop - local.y, local.y - shape.height);
       if (ox * ox + oy * oy + oz * oz > radius * radius) return;
       const state = states.get(object) || convert(object);
       if (!carveGrid(state.grid, local.x, local.y, local.z, radius)) return;
       hit = true;
+      state.carved = true;
       dirty.add(state);
     });
     return hit;
@@ -453,6 +554,9 @@ export function createCarver(options) {
       }
       state.mesh.geometry.dispose();
       state.mesh.geometry = meshGrid(state.grid);
+      if (state.carved && (state.record.type === "tower" || state.record.type === "wall")) {
+        terrain.setCastleCollision(state.record, collisionBoxes(state.grid));
+      }
     });
     dirty.clear();
     return fallen;

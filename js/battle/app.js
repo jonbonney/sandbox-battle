@@ -1,26 +1,26 @@
 import * as THREE from "three";
-import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag52";
+import { createSandboxWorld, SANDBOX } from "../build/sandbox.js?v=flag57";
 import { drawToon } from "../build/toon.js?v=toon17";
-import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk101";
-import { createTerrain } from "./terrain.js?v=foot61";
-import { sandHasHeight } from "../build/sculpt.js?v=sculpt25";
-import { createPlayer } from "./player.js?v=pk94";
-import { createArsenal } from "./weapons.js?v=ctf91";
+import { createSandTools, PIECE_SIZE } from "../build/bucket.js?v=pk107";
+import { createTerrain } from "./terrain.js?v=foot68";
+import { sandHasHeight } from "../build/sculpt.js?v=sculpt30";
+import { createPlayer } from "./player.js?v=pk100";
+import { createArsenal } from "./weapons.js?v=ctf96";
 import { kitOf, loadLoadout } from "./loadout.js?v=load3";
 
 import { createSounds, stereoPan } from "./sounds.js?v=foot12";
 import { sfxLevel } from "./sfx-mix.js?v=sfx5";
-import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk65";
+import { createInsects, INSECTS, SNAPSHOT_RATE } from "./insects.js?v=pk70";
 import { createWaves } from "./waves.js?v=mp31";
-import { createCarver } from "./carve.js?v=pk88";
-import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk65";
-import { createRemotePlayers } from "./remote-players.js?v=pk199";
+import { createCarver } from "./carve.js?v=pk95";
+import { createFlag, FLAG_HEALTH } from "./flag.js?v=pk70";
+import { createRemotePlayers } from "./remote-players.js?v=pk210";
 import { loadLook } from "../look.js?v=look9";
-import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk72";
+import { createCtf, TEAMS, assignTeams, otherTeam } from "./ctf.js?v=pk77";
 import { bindFlagBattle, unbindFlagBattle, debugHoldColor, savedTeamSize } from "./flag-hold.js?v=flag7";
-import { STAND_TIME } from "./ragdoll.js?v=rag86";
-import { createBots } from "./bots.js?v=pk132";
-import { createAutocam } from "./autocam.js?v=cam53";
+import { STAND_TIME } from "./ragdoll.js?v=rag96";
+import { createBots } from "./bots.js?v=pk139";
+import { createAutocam } from "./autocam.js?v=cam58";
 
 export { assignTeams };
 
@@ -396,6 +396,7 @@ export function startBattle(root, hud, options) {
   function getUp() {
     down = false;
     stunned = false;
+    stunRising = false;
     stunWait = 0;
     stunRise = 0;
     teammates.setCorpse(null);
@@ -662,8 +663,9 @@ export function startBattle(root, hud, options) {
       if (!knock) rememberShot(selfId, hit.by);
       stunned = false;
       stunRise = 0;
+      stunRising = false;
       takenOut(hit.by);
-    } else if (knock && (!stunned || stunRise > 0)) {
+    } else if (knock && (!stunned || stunRising)) {
       beginStun();
     }
   }
@@ -674,7 +676,9 @@ export function startBattle(root, hud, options) {
   function beginStun() {
     stunned = true;
     stunWait = 0;
+    stunDown = 0;
     stunRise = 0;
+    stunRising = false;
     down = true;
     ctf.dropHere(player.position);
     player.setDown(true);
@@ -683,6 +687,8 @@ export function startBattle(root, hud, options) {
   }
 
   let stunRise = 0;
+  let stunRising = false;
+  let stunDown = 0;
   function recoverStun() {
     const at = teammates && teammates.ragdollState(selfId);
     stunWait = 0;
@@ -690,6 +696,7 @@ export function startBattle(root, hud, options) {
       finishStun();
       return;
     }
+    stunRising = true;
     stunRise = STAND_TIME;
     player.teleport({ x: at.x, z: at.z, yaw: camera.rotation.y });
     const p = player.position;
@@ -701,6 +708,7 @@ export function startBattle(root, hud, options) {
 
   function finishStun() {
     stunned = false;
+    stunRising = false;
     stunRise = 0;
     down = false;
     teammates.setCorpse(null);
@@ -709,29 +717,35 @@ export function startBattle(root, hud, options) {
   }
 
   const botStun = new Map();
+  const botDown = new Map();
   function recoverBots(dt) {
     if (!bots || !teammates) return;
     bots.stunnedIds().forEach(function (id) {
       if (bots.rising(id)) {
         const waited = (botStun.get(id) || 0) + dt;
         botStun.set(id, waited);
-        if (waited >= STAND_TIME && !teammates.ragdollState(id)) {
+        if ((waited >= STAND_TIME && !teammates.ragdollState(id)) || waited >= STAND_TIME + 1.2) {
           bots.recover(id);
           botStun.delete(id);
+          botDown.delete(id);
           knocks.delete(id);
         }
         return;
       }
       const rag = teammates.ragdollState(id);
-      if (!rag || !rag.settled) {
+      if (!rag) {
         botStun.set(id, 0);
+        botDown.set(id, 0);
         return;
       }
-      const waited = (botStun.get(id) || 0) + dt;
-      botStun.set(id, waited);
-      if (waited >= 1) {
+      const downFor = (botDown.get(id) || 0) + dt;
+      botDown.set(id, downFor);
+      if (!rag.settled) botStun.set(id, 0);
+      else botStun.set(id, (botStun.get(id) || 0) + dt);
+      if ((botStun.get(id) || 0) >= 1 || downFor >= 3.5) {
         bots.rise(id, { x: rag.x, z: rag.z });
         botStun.set(id, 0);
+        botDown.set(id, 0);
       }
     });
   }
@@ -739,6 +753,7 @@ export function startBattle(root, hud, options) {
   // Out for a few seconds, dropping any flag where we fell.
   function takenOut(by) {
     stunned = false;
+    stunRising = false;
     stunRise = 0;
     down = true;
     respawnIn = Math.min(RESPAWN_MAX, RESPAWN_TIME + deaths);
@@ -994,8 +1009,9 @@ export function startBattle(root, hud, options) {
         if (!knock) rememberShot(selfId, selfId);
         stunned = false;
         stunRise = 0;
+        stunRising = false;
         takenOut(selfId);
-      } else if (knock && (!stunned || stunRise > 0)) beginStun();
+      } else if (knock && (!stunned || stunRising)) beginStun();
     },
     onAmmo: hud.setAmmo,
     onSelect: function (index) {
@@ -1079,7 +1095,7 @@ export function startBattle(root, hud, options) {
             x: rag ? rag.x : player.position.x,
             y: rag ? rag.y - PIECE_SIZE.figureHeight / 2 : player.position.y,
             z: rag ? rag.z : player.position.z,
-            prone: !!(stunned && stunRise <= 0)
+            prone: !!(stunned && rag)
           });
         }
         teammates.positions().forEach(function (p) {
@@ -1341,7 +1357,7 @@ export function startBattle(root, hud, options) {
     poseTimer = POSE_RATE;
     const p = player.position;
     const state = player.state();
-    const rising = stunned && stunRise > 0;
+    const rising = stunned && stunRising;
     const pose = [
       round(p.x), round(p.y), round(p.z), round(camera.rotation.y), round(camera.rotation.x),
       state.crouching ? 1 : 0, (down && !rising) || spectating ? 1 : 0, weapon, state.running ? 1 : 0,
@@ -2046,15 +2062,21 @@ export function startBattle(root, hud, options) {
       }
       if (ctf) {
         if (down && stunned) {
-          if (stunRise > 0) {
-            stunRise = Math.max(0, stunRise - dt);
-            if (stunRise <= 0 && !(teammates && teammates.ragdollState(selfId))) finishStun();
+          if (stunRising) {
+            stunRise -= dt;
+            // The stand blend starts after the pose delay, so it can still be
+            // going when the rise timer ends. Stay rising until the ragdoll is gone.
+            if ((stunRise <= 0 && !(teammates && teammates.ragdollState(selfId))) || stunRise <= -1.2) finishStun();
           } else {
             const rag = teammates && teammates.ragdollState(selfId);
-            if (!rag || !rag.settled) stunWait = 0;
-            else {
-              stunWait += dt;
-              if (stunWait >= 1) recoverStun();
+            if (!rag) {
+              stunWait = 0;
+            } else {
+              stunDown += dt;
+              if (!rag.settled) stunWait = 0;
+              else stunWait += dt;
+              // A body that never quite settles still has to get up.
+              if (stunWait >= 1 || stunDown >= 3.5) recoverStun();
             }
           }
         } else if (down) {

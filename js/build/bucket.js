@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { SANDBOX, sandHeight } from "./sandbox.js?v=flag52";
-import { BRUSH_RADIUS, BRUSH_MIN, BRUSH_MAX, BRUSH_STEP, createSandSculpt } from "./sculpt.js?v=sculpt25";
+import { SANDBOX, sandHeight } from "./sandbox.js?v=flag57";
+import { BRUSH_RADIUS, BRUSH_MIN, BRUSH_MAX, BRUSH_STEP, createSandSculpt } from "./sculpt.js?v=sculpt30";
 import { createFenceModel, FENCE_LENGTH, FENCE_DEPTH } from "./fence.js?v=mp31";
 import { createNpcModel } from "./npc.js?v=rig13";
 import { createHutModel, HUT } from "./hut.js?v=mp31";
@@ -49,6 +49,7 @@ export const PIECE_SIZE = {
   wallRadius: WALL_RADIUS,
   wallTop: WALL_RADIUS * 0.94,
   wallHeight: WALL_H,
+  wallFillet: WALL_FILLET,
   rampWidth: RAMP_W,
   rampLength: RAMP_L,
   hillRadius: HILL_R,
